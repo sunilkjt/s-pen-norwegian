@@ -1,8 +1,8 @@
 {
   "name": "s-pen-norwegian",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
-  "description": "Learn Norwegian Bokmål from zero with S Pen handwriting, games, stories and grammar. Plain HTML/CSS/JS, no dependencies.",
+  "description": "Very basic Norwegian Bokm\u00e5l (A1) for absolute beginners, S Pen writing first, with Galaxy AI companion missions. Plain HTML/CSS/JS, no dependencies.",
   "scripts": {
     "test": "node tests/validate.mjs"
   }

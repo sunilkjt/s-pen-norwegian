@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>S Pen Norwegian — Learn Norwegian from Zero</title>
-<meta name="description" content="A playful illustrated Norwegian Bokmål course with S Pen handwriting, games, stories and grammar. Works on phone with S Pen and on PC with mouse and keyboard.">
+<meta name="description" content="Very basic Norwegian Bokmål for absolute beginners: Step 0 letters, S Pen writing school, basic A1 lessons and games. Works on phone with S Pen and on PC with mouse and keyboard.">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -15,13 +15,16 @@
   </button>
   <nav class="mainnav" aria-label="Main">
     <button type="button" data-nav="home">Home</button>
+    <button type="button" data-nav="writing">✎ Writing</button>
     <button type="button" data-nav="games">Games</button>
+    <button type="button" data-nav="galaxy">Galaxy AI</button>
     <button type="button" data-nav="explore">Explore</button>
     <button type="button" data-nav="stories">Stories</button>
     <button type="button" data-nav="grammar">Grammar</button>
     <button type="button" data-nav="flashcards">Flashcards</button>
     <button type="button" data-nav="review">Review <span class="badge" id="reviewBadge" hidden>0</span></button>
     <button type="button" data-nav="phrasebook">Phrasebook</button>
+    <button type="button" id="modeBtn" aria-label="Basic A1 mode is on. Tap for Full mode.">Basic A1</button>
     <button type="button" id="themeBtn" aria-label="Switch dark or light mode">◐</button>
   </nav>
 </header>
@@ -29,7 +32,7 @@
 <main id="app" class="app" tabindex="-1"></main>
 
 <footer class="footer">
-  <p>Learn Norwegian Bokmål from zero — trace and write every word with your S Pen, or with mouse and keyboard on PC.</p>
+  <p>Very basic Norwegian first — Step 0 letters, then trace, copy and write every word with your S Pen. Slow is good. PC mouse and keyboard work too.</p>
   <p class="muted">Progress is saved in this browser only. Phone and PC progress do not sync.</p>
 </footer>
 
@@ -38,6 +41,7 @@
 <script src="data.js"></script>
 <script src="illustrations.js"></script>
 <script src="content.js"></script>
+<script src="basic.js"></script>
 <script src="games.js"></script>
 <script src="app.js"></script>
 </body>

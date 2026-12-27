@@ -207,3 +207,31 @@ html[data-theme="dark"] .badgechip.earned{color:#ffe9a8}
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
 @media(max-width:560px){.navcard{min-height:92px}.connectcols{gap:2.6rem}.iconbox svg{width:96px;height:96px}}
+
+/* ---------- v3: Basic A1, S Pen Writing First ---------- */
+.modetoggle{display:inline-flex;gap:.4rem;background:var(--surface2);border:1px solid var(--border);border-radius:999px;padding:.35rem;margin:.6rem 0}
+.modetoggle .btn{min-height:48px}
+.bigprimary{font-size:1.2rem;padding:1rem 1.6rem;width:100%;justify-content:center}
+@media(min-width:700px){.bigprimary{width:auto}}
+.basichero .herotext p{font-size:1.08rem}
+.linkbtn{background:none;border:0;color:var(--blue2);font:inherit;font-weight:700;text-decoration:underline;padding:.6rem .2rem;min-height:44px;cursor:pointer}
+.lettergrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:.6rem;margin-top:1rem}
+.letterbtn{min-height:64px;border-radius:16px;border:2px solid var(--border);background:var(--surface);color:var(--text);font-size:1.35rem;font-weight:900}
+.letterbtn.done{background:var(--pastel-mint);border-color:var(--green)}
+.letterbtn.next{border-color:var(--red);box-shadow:0 0 0 2px var(--red) inset}
+.laterbox{margin-top:1rem;border:2px dashed var(--border);border-radius:18px;padding:1rem;background:var(--surface2)}
+.laterbox summary{font-weight:900;cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--blue)}
+.sheeticon{font-size:2.2rem;flex:none;width:64px;height:64px;display:grid;place-items:center;background:var(--pastel-sun);border-radius:18px}
+.playstage{position:relative;border:2px solid var(--border);border-radius:20px;background:var(--surface2);padding:1rem;margin-top:1rem;overflow:hidden}
+.playoptions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.7rem;position:relative;z-index:1}
+@media(max-width:560px){.playoptions{grid-template-columns:1fr}}
+.playopt{min-height:84px;font-size:1.4rem}
+.playopt.correct{background:var(--green);color:#fff;border-color:var(--green)}
+.playsource{display:grid;place-items:center;gap:.3rem;font-weight:800;margin-bottom:1rem;position:relative;z-index:1}
+#playCanvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;z-index:2}
+.galaxycard{background:linear-gradient(135deg,var(--pastel-lilac),var(--surface) 65%)}
+.missionsteps{font-size:1.05rem;line-height:1.65;padding-left:1.4rem}
+.missionsteps li{margin:.45rem 0}
+.photostage{position:relative;border:2px solid var(--border);border-radius:20px;background:var(--surface2);padding:.6rem;margin-top:1rem;overflow:hidden}
+#photoCanvas{display:block;width:100%;touch-action:none;cursor:crosshair;border-radius:14px;background:#eef2f9}
+audio{max-width:100%}

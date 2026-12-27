@@ -204,13 +204,19 @@ function renderGames() {
     ["connect", "Connect the Pairs", "Draw a line from each picture to its word. 4 pairs."],
     ["missing", "Missing Letter", "Write the missing letter with your S Pen. 6 rounds."]
   ];
+  var basic = g_isBasic();
+  var basicDoneToday = false;
+  try { basicDoneToday = typeof state !== "undefined" && state && state.basicDailyDone === g_today(); } catch (e) {}
   var html = '<section class="card">' + g_mascot() +
-    '<h1 style="margin:.2rem 0">Games</h1>' +
-    '<p class="muted">Short games with your S Pen, mouse or finger. ' +
-    "Words come from your lessons. Earn XP as you play.</p>" +
+    '<h1 style="margin:.2rem 0">' + (basic ? "Basic Games" : "Games") + '</h1>' +
+    '<p class="muted">' + (basic
+      ? "Only very basic A1 words. Circle and connect with your S Pen. Slow is good."
+      : "Short games with your S Pen, mouse or finger. Words come from your lessons. Earn XP as you play.") + "</p>" +
     '<div class="btnrow">' +
-    '<button type="button" class="btn primary" id="gDailyBtn">★ Daily Challenge' +
-    (doneToday ? " ✓ done today" : "") + "</button>" +
+    '<button type="button" class="btn primary" id="gDailyBtn">' +
+    (basic ? "✎ Today's Basic Writing" + (basicDoneToday ? " ✓ done today" : "")
+           : "★ Daily Challenge" + (doneToday ? " ✓ done today" : "")) + "</button>" +
+    (basic ? '<button type="button" class="btn blue" data-gnav="writing">✎ Writing School</button>' : "") +
     '<button type="button" class="btn blue" id="gFreeBtn">✎ Free Draw</button>' +
     '<button type="button" class="btn good" id="gFlashBtn">Handwritten Flashcards</button>' +
     "</div></section>" +
@@ -222,7 +228,10 @@ function renderGames() {
   });
   html += "</div>" + g_back("home", "Home");
   g_set(html);
-  g_on("gDailyBtn", "click", renderDailyChallenge);
+  g_on("gDailyBtn", "click", function () {
+    if (g_isBasic() && typeof go === "function") go("todaywriting");
+    else renderDailyChallenge();
+  });
   g_on("gFreeBtn", "click", renderFreeDraw);
   g_on("gFlashBtn", "click", renderHandFlash);
   Array.prototype.forEach.call($app.querySelectorAll("[data-ggame]"), function (b) {
@@ -408,7 +417,16 @@ var GAMES_FALLBACK_SENTENCES = [
   { words: ["Hvor", "er", "toget", "?"], en: "Where is the train?", hint: "Hvor = where, er = is." },
   { words: ["Jeg", "jobber", "på", "flyplassen"], en: "I work at the airport.", hint: "på = at/on, flyplassen = the airport." }
 ];
+function g_isBasic() {
+  try { return typeof isBasic === "function" ? isBasic() : false; } catch (e) { return false; }
+}
 function g_sentences() {
+  if (g_isBasic() && typeof window !== "undefined" && window.BASIC &&
+      Array.isArray(window.BASIC.basicSentences) && window.BASIC.basicSentences.length) {
+    return window.BASIC.basicSentences.filter(function (s) {
+      return s && Array.isArray(s.words) && s.words.length >= 3 && s.words.length <= 4;
+    });
+  }
   var c = g_content();
   if (c && Array.isArray(c.sentences) && c.sentences.length) {
     var ok = c.sentences.filter(function (s) { return s && Array.isArray(s.words) && s.words.length >= 2; });
@@ -1033,6 +1051,7 @@ function g_gameMissing() {
    data is precomputed from the seeded RNG, so re-renders never change it. */
 
 function renderDailyChallenge() {
+  if (g_isBasic() && typeof go === "function") { go("todaywriting"); return; }
   var dateStr = g_today();
   var alreadyDone = false;
   try { alreadyDone = typeof state !== "undefined" && state && state.dailyDone === dateStr; } catch (e) {}

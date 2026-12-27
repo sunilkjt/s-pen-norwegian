@@ -17,11 +17,11 @@ function loadGlobal(file, sandbox) {
 }
 const sandbox = { window: {}, console };
 sandbox.window = sandbox; // data files assign window.COURSE etc.
-for (const f of ["data.js", "illustrations.js", "content.js"]) {
+for (const f of ["data.js", "illustrations.js", "content.js", "basic.js"]) {
   check("exists " + f, existsSync(join(root, f)));
   loadGlobal(f, sandbox);
 }
-const { COURSE, ART, CONTENT } = sandbox;
+const { COURSE, ART, CONTENT, BASIC } = sandbox;
 
 // Lessons
 const lessons = COURSE.lessons;
@@ -73,6 +73,54 @@ check("12 sentences", CONTENT.sentences.length === 12 &&
 check("12 draw prompts", CONTENT.drawPrompts.length === 12 &&
   CONTENT.drawPrompts.every(d => d.no && d.en && iconKeys.includes(d.icon)));
 
+// v3 Basic A1 data
+check("BASIC config default basic", BASIC && BASIC.config && BASIC.config.defaultMode === "basic");
+check("alphabet 29 letters A-Z + ÆØÅ",
+  BASIC.alphabet.length === 29 &&
+  BASIC.alphabet.map(a => a.upper).join("") === "ABCDEFGHIJKLMNOPQRSTUVWXYZÆØÅ" &&
+  BASIC.alphabet.every(a => a.lower === a.upper.toLowerCase() && a.pron && a.example && a.exampleEn));
+check("numbers 0-10", BASIC.numbers.length === 11 &&
+  BASIC.numbers.every((n, i) => n.n === i && n.no && n.pron && n.en));
+check("step0 phrases", BASIC.step0Phrases.length === 4 &&
+  BASIC.step0Phrases.every(p => p.no && p.pron && p.en) &&
+  BASIC.step0Phrases[0].no === "hei" && BASIC.step0Phrases[1].no === "takk");
+check("basic pool lessons are A1 only",
+  BASIC.config.poolLessonIds.every(id => id >= 1 && id <= 19) &&
+  !BASIC.config.poolLessonIds.some(id => id >= 31));
+const basicPool = [];
+{
+  const seen = new Set();
+  for (const l of lessons) {
+    if (!BASIC.config.poolLessonIds.includes(l.id)) continue;
+    for (const it of l.items) {
+      if (it.no.length <= BASIC.config.poolMaxWordLength && it.no.split(/\s+/).length <= 3 && !seen.has(it.no.toLowerCase())) {
+        seen.add(it.no.toLowerCase()); basicPool.push(it);
+      }
+    }
+  }
+  for (const it of BASIC.extraWords) {
+    if (!seen.has(it.no.toLowerCase())) { seen.add(it.no.toLowerCase()); basicPool.push(it); }
+  }
+}
+check("basic pool non-empty and all A1", basicPool.length >= 40, basicPool.length + " basic words");
+check("extra basic words fields", BASIC.extraWords.length >= 20 &&
+  BASIC.extraWords.every(w => w.no && w.pron && w.en && w.example && w.exampleEn));
+check("copy sentences basic", BASIC.copySentences.length >= 6 &&
+  BASIC.copySentences.every(x => x.no && x.pron && x.en && x.no.split(/\s+/).length <= 5));
+check("basic sentences 3-4 words", BASIC.basicSentences.length >= 6 &&
+  BASIC.basicSentences.every(x => x.words.length >= 3 && x.words.length <= 4 && x.en && x.hint));
+check("7 writing worksheets", BASIC.worksheets.length === 7 &&
+  ["letters","words","copy","memory","dictation","missing","handflash"]
+    .every(id => BASIC.worksheets.some(w => w.id === id && w.title && w.sub)));
+check("galaxy missions 8", Array.isArray(BASIC.galaxyMissions) && BASIC.galaxyMissions.length === 8 &&
+  ["circle-search","interpreter","note-assist","sketch-image","writing-assist","speak-transcript","photo-hunt","now-brief"]
+    .every(id => BASIC.galaxyMissions.some(m => m.id === id)));
+check("galaxy missions complete + honest",
+  BASIC.galaxyMissions.every(m => m.title && m.feature && m.sub &&
+    Array.isArray(m.steps) && m.steps.length >= 4 && Array.isArray(m.words) && m.words.length >= 1));
+check("interpreter phrases", BASIC.interpreterPhrases.length >= 5 &&
+  BASIC.interpreterPhrases.every(p => p.en && p.no && p.pron));
+
 // Files referenced by index.html exist
 const index = readFileSync(join(root, "index.html"), "utf8");
 const refs = [...index.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]).filter(r => !r.startsWith("http"));
@@ -80,7 +128,7 @@ check("index.html references exist", refs.every(r => existsSync(join(root, r))),
 check("no external resources in index.html", !/(src|href)="https?:/.test(index));
 
 // No private details in shipped text files
-const shipped = ["index.html", "styles.css", "app.js", "data.js", "illustrations.js", "content.js", "games.js", "README.md"];
+const shipped = ["index.html", "styles.css", "app.js", "data.js", "illustrations.js", "content.js", "basic.js", "games.js", "README.md", "DEVELOPMENT_LOG.md", "BACKLOG.md"];
 const privatePatterns = [/Lerkelunden/i, /2067/, /@gmail/i, /D-nummer\s*\d/i, /\b\d{11}\b/, /\+47\s?\d{8}/];
 let clean = true;
 for (const f of shipped) {

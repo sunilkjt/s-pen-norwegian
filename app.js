@@ -11,7 +11,9 @@ let fingerWrite = false;
 
 function freshState(theme) {
   return { completed: {}, words: {}, studyDays: [], theme: theme || "",
-    xp: 0, badges: [], dailyDone: "", gameWins: 0, storyDone: {}, grammarDone: {}, exploreSeen: {} };
+    xp: 0, badges: [], dailyDone: "", gameWins: 0, storyDone: {}, grammarDone: {}, exploreSeen: {},
+    mode: "basic", step0: { letters: {}, numbers: {}, phrases: {} },
+    writing: { done: {}, counts: {} }, basicDailyDone: "", galaxyDone: {} };
 }
 function loadState() {
   try {
@@ -24,7 +26,22 @@ function loadState() {
         completed: s.completed || {}, words: s.words || {}, studyDays: s.studyDays || [],
         xp: s.xp || 0, badges: s.badges || [], dailyDone: s.dailyDone || "",
         gameWins: s.gameWins || 0, storyDone: s.storyDone || {},
-        grammarDone: s.grammarDone || {}, exploreSeen: s.exploreSeen || {}
+        grammarDone: s.grammarDone || {}, exploreSeen: s.exploreSeen || {},
+        // v3: Basic A1 is the default for everyone, including v2 users.
+        // Progress/XP/theme above are kept exactly; only an explicit
+        // saved "full" choice stays in Full mode.
+        mode: s.mode === "full" ? "full" : "basic",
+        step0: {
+          letters: (s.step0 && s.step0.letters) || {},
+          numbers: (s.step0 && s.step0.numbers) || {},
+          phrases: (s.step0 && s.step0.phrases) || {}
+        },
+        writing: {
+          done: (s.writing && s.writing.done) || {},
+          counts: (s.writing && s.writing.counts) || {}
+        },
+        basicDailyDone: s.basicDailyDone || "",
+        galaxyDone: s.galaxyDone || {}
       });
     }
   } catch (e) { /* fresh start */ }
@@ -155,7 +172,93 @@ function allItems() {
   }
   return out;
 }
+function isBasic() { return state.mode !== "full"; }
+function basicData() { return window.BASIC || null; }
+function basicPoolItems() {
+  const B = basicData();
+  const seen = new Set(); const out = [];
+  const push = it => {
+    if (!it || !it.no || !it.en) return;
+    const k = wordKey(it.no);
+    if (seen.has(k)) return;
+    seen.add(k); out.push(it);
+  };
+  if (B) {
+    const ids = (B.config && B.config.poolLessonIds) || [1,2,3,4,6,8,9,10,12,15,17,18,19];
+    const maxLen = (B.config && B.config.poolMaxWordLength) || 14;
+    for (const l of LESSONS) {
+      if (!ids.includes(l.id)) continue;
+      for (const it of l.items) {
+        // Very basic only: short words/short phrases, no long sentences.
+        if (it.no.length <= maxLen && it.no.split(/\s+/).length <= 3) push(it);
+      }
+    }
+    (B.extraWords || []).forEach(it => { if (it.no.length <= maxLen) push(it); });
+    // Only the short first words (hei, takk) join the games pool;
+    // longer phrases stay in Step 0 / copy sentences.
+    (B.step0Phrases || []).forEach(it => { if (it.no.length <= maxLen && it.no.split(/\s+/).length <= 3) push(it); });
+  }
+  return out;
+}
+function step0Counts() {
+  const B = basicData();
+  const lettersTotal = B ? B.alphabet.length : 29;
+  const numbersTotal = B ? B.numbers.length : 11;
+  const phrasesTotal = B ? B.step0Phrases.length : 4;
+  return {
+    letters: Object.keys(state.step0.letters).length, lettersTotal,
+    numbers: Object.keys(state.step0.numbers).length, numbersTotal,
+    phrases: Object.keys(state.step0.phrases).length, phrasesTotal
+  };
+}
+function step0Done() {
+  const c = step0Counts();
+  return c.letters >= c.lettersTotal && c.numbers >= c.numbersTotal && c.phrases >= c.phrasesTotal;
+}
+function step0Started() {
+  const c = step0Counts();
+  return c.letters + c.numbers + c.phrases > 0;
+}
+function a1CompletedCount() {
+  return LESSONS.filter(l => l.id <= 30 && state.completed[l.id]).length;
+}
+function nextBasicLessonId() {
+  for (const l of LESSONS) {
+    if (l.id > 30) break;
+    if (!state.completed[l.id]) return l.id;
+  }
+  return null;
+}
+function setMode(mode) {
+  state.mode = mode === "full" ? "full" : "basic";
+  saveState();
+  updateNavMode();
+  toast(state.mode === "basic"
+    ? "Basic A1 mode: very basic first, lots of S Pen writing."
+    : "Full mode: all lessons, stories, grammar and A2 are back.");
+  go("home");
+}
+function updateNavMode() {
+  const basic = isBasic();
+  document.querySelectorAll("[data-nav]").forEach(b => {
+    const v = b.dataset.nav;
+    const laterOnly = ["explore", "stories", "grammar", "flashcards", "phrasebook"].includes(v);
+    b.style.display = basic && laterOnly ? "none" : "";
+  });
+  const modeBtn = document.getElementById("modeBtn");
+  if (modeBtn) {
+    modeBtn.textContent = basic ? "Basic A1" : "Full";
+    modeBtn.setAttribute("aria-label", basic
+      ? "Basic A1 mode is on. Tap for Full mode."
+      : "Full mode is on. Tap for Basic A1 mode.");
+    modeBtn.classList.toggle("active", basic);
+  }
+}
 function gamePool() {
+  if (isBasic()) {
+    const basic = basicPoolItems();
+    if (basic.length >= 12) return basic;
+  }
   const learned = learnedItems();
   if (learned.length >= 12) return learned;
   const seen = new Set(); const out = [];
@@ -486,6 +589,10 @@ function go(view) {
   currentView = view;
   setActiveNav();
   if (view === "home") renderHome();
+  else if (view === "step0") renderStep0();
+  else if (view === "writing") renderWritingSchool();
+  else if (view === "todaywriting") renderTodayWriting();
+  else if (view === "galaxy") renderGalaxy();
   else if (view === "games") { if (typeof renderGames === "function") renderGames(); else renderHome(); }
   else if (view === "daily") { if (typeof renderDailyChallenge === "function") renderDailyChallenge(); else renderHome(); }
   else if (view === "freedraw") { if (typeof renderFreeDraw === "function") renderFreeDraw(); else renderHome(); }
@@ -501,9 +608,12 @@ function go(view) {
 }
 document.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => go(b.dataset.nav)));
 document.getElementById("brandBtn").addEventListener("click", () => go("home"));
+const modeBtnEl = document.getElementById("modeBtn");
+if (modeBtnEl) modeBtnEl.addEventListener("click", () => setMode(isBasic() ? "full" : "basic"));
 
 /* ---------- Home ---------- */
 function renderHome() {
+  if (isBasic()) { renderBasicHome(); return; }
   const done = completedCount();
   const pct = Math.round((done / LESSONS.length) * 100);
   const nextId = nextLessonId();
@@ -589,9 +699,11 @@ function renderHome() {
   $app.querySelectorAll("[data-lesson]").forEach(b => b.addEventListener("click", () => startLesson(Number(b.dataset.lesson))));
   document.getElementById("resetBtn").addEventListener("click", () => {
     if (confirm("Reset all progress? Lessons, XP, badges, weak words and study days will be cleared. This cannot be undone.")) {
+      const keepMode = state.mode;
       state = freshState(state.theme);
-      saveState();
-      toast("Progress reset. Start again at Lesson 1.");
+      state.mode = keepMode;
+      saveState(); updateNavMode();
+      toast("Progress reset. Start again at Step 0.");
       renderHome();
     }
   });
@@ -602,15 +714,32 @@ let session = null;
 function startLesson(id) {
   const lesson = LESSONS.find(l => l.id === id);
   if (!lesson) return;
+  if (isBasic() && lesson.id > 30) {
+    toast("Later — after A1 basics. Lesson " + lesson.id + " is A2, not now.");
+    go("home");
+    return;
+  }
   currentView = "lesson";
   setActiveNav();
-  session = { lesson, itemIndex: 0, phase: "learn", quiz: null, quizIndex: 0, score: 0 };
+  session = { lesson, itemIndex: 0, phase: "learn", quiz: null, quizIndex: 0, score: 0, partBreakShown: false };
   markStudyDay();
   renderItem();
 }
 function stepsHtml(active) {
-  const steps = [["learn", "1 Learn"], ["trace", "2 Trace ✎"], ["write", "3 Write ✎"], ["quiz", "4 Quiz"]];
+  const steps = isBasic()
+    ? [["learn", "1 Look"], ["trace", "2 Trace ✎"], ["copy", "3 Copy ✎"], ["write", "4 Write ✎"], ["play", "5 Play ✎"], ["quiz", "6 Tiny quiz"]]
+    : [["learn", "1 Learn"], ["trace", "2 Trace ✎"], ["write", "3 Write ✎"], ["quiz", "4 Quiz"]];
   return `<div class="steps">${steps.map(([k, label]) => `<span class="${k === active ? "on" : ""}">${label}</span>`).join("")}</div>`;
+}
+function skipWritingHtml() {
+  return isBasic() ? `<p class="muted"><button type="button" class="linkbtn" id="skipWriteBtn">Skip writing this time</button></p>` : "";
+}
+function wireSkipWriting(nextPhase) {
+  const b = document.getElementById("skipWriteBtn");
+  if (b) b.addEventListener("click", () => {
+    if (nextPhase === "advance") advanceItem();
+    else { session.phase = nextPhase; renderItem(); }
+  });
 }
 function renderItem() {
   const { lesson, itemIndex, phase } = session;
@@ -618,7 +747,7 @@ function renderItem() {
   const head = `
     <button class="btn" id="backBtn" type="button">← Home</button>
     <h1>Lesson ${lesson.id}: ${esc(lesson.title)}</h1>
-    <p class="muted">Word ${itemIndex + 1} of ${lesson.items.length} · ${esc(lesson.goal)}</p>
+    <p class="muted">Word ${itemIndex + 1} of ${lesson.items.length}${isBasic() ? ` · Part ${itemIndex < 4 ? "1" : "2"} · One word at a time. Slow is good.` : ""} · ${esc(lesson.goal)}</p>
     ${stepsHtml(phase)}`;
   if (phase === "learn") {
     $app.innerHTML = `${head}
@@ -646,12 +775,35 @@ function renderItem() {
         <div id="canvasSlot"></div>
         <div class="btnrow">
           <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
-          <button class="btn primary" id="nextBtn" type="button">Write from memory →</button>
+          <button class="btn primary" id="nextBtn" type="button">${isBasic() ? "Copy it yourself →" : "Write from memory →"}</button>
         </div>
+        ${skipWritingHtml()}
       </section>`;
     document.getElementById("canvasSlot").appendChild(makeCanvas(item.no).el);
     document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
+    document.getElementById("nextBtn").addEventListener("click", () => { session.phase = isBasic() ? "copy" : "write"; renderItem(); });
+    wireSkipWriting(isBasic() ? "copy" : "write");
+  } else if (phase === "copy") {
+    $app.innerHTML = `${head}
+      <section class="card">
+        <h2>Copy the word</h2>
+        <p>Look at the word. Write it with your S Pen. No faint letters now.</p>
+        <div class="bigword" lang="nb">${esc(item.no)}</div>
+        <p class="pron">Say: ${esc(item.pron)} · ${esc(item.en)}</p>
+        <div id="canvasSlot"></div>
+        <div class="btnrow">
+          <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+          <button class="btn primary" id="nextBtn" type="button">Write from memory →</button>
+        </div>
+        ${skipWritingHtml()}
+      </section>`;
+    document.getElementById("canvasSlot").appendChild(makeCanvas("").el);
+    document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
     document.getElementById("nextBtn").addEventListener("click", () => { session.phase = "write"; renderItem(); });
+    wireSkipWriting("write");
+  } else if (phase === "play") {
+    renderLessonPlay(head, item);
+    return;
   } else if (phase === "write") {
     $app.innerHTML = `${head}
       <section class="card">
@@ -663,9 +815,11 @@ function renderItem() {
           <button class="btn blue" id="showBtn" type="button">Show answer</button>
         </div>
         <p class="muted" id="recogNote">Honest check: compare yourself, then choose.${handwritingSupported() ? " Your browser also offers handwriting recognition — try the check button." : ""}</p>
+        ${skipWritingHtml()}
       </section>`;
     const pad = makeCanvas("", { expected: item.no });
     document.getElementById("canvasSlot").appendChild(pad.el);
+    wireSkipWriting(isBasic() ? "play" : "advance");
     if (handwritingSupported()) {
       const rb = document.createElement("button");
       rb.type = "button"; rb.className = "btn"; rb.textContent = "Check my handwriting";
@@ -692,14 +846,39 @@ function renderItem() {
       btns.innerHTML = `
         <button class="btn good" id="gotBtn" type="button">✓ I got it</button>
         <button class="btn" id="againBtn" type="button">↻ Try again later</button>`;
-      document.getElementById("gotBtn").addEventListener("click", () => { markWord(item.no, "known"); advanceItem(); });
-      document.getElementById("againBtn").addEventListener("click", () => { markWord(item.no, "weak"); advanceItem(); });
+      const afterWrite = () => {
+        if (isBasic()) { session.phase = "play"; renderItem(); }
+        else advanceItem();
+      };
+      document.getElementById("gotBtn").addEventListener("click", () => { markWord(item.no, "known"); afterWrite(); });
+      document.getElementById("againBtn").addEventListener("click", () => { markWord(item.no, "weak"); afterWrite(); });
     });
   }
   document.getElementById("backBtn").addEventListener("click", () => go("home"));
   window.scrollTo({ top: 0 });
 }
 function advanceItem() {
+  // Basic mode chunking: first 4 words = Part 1, then a calm rest break.
+  if (isBasic() && session.itemIndex === 3 && session.lesson.items.length > 4 && !session.partBreakShown) {
+    session.partBreakShown = true;
+    session.itemIndex += 1;
+    session.phase = "learn";
+    $app.innerHTML = `
+      <section class="card" style="text-align:center">
+        ${artMascot("fox", "happy", "dashmascot")}
+        <h1>Part 1 done. Bra!</h1>
+        <p class="meaning">Rest a little. Slow is good.</p>
+        <p class="muted">Part 2 has ${session.lesson.items.length - 4} more word(s). One word at a time.</p>
+        <div class="btnrow" style="justify-content:center">
+          <button class="btn primary" id="part2Btn" type="button">Start Part 2 →</button>
+          <button class="btn" id="partHomeBtn" type="button">Stop here for today</button>
+        </div>
+      </section>`;
+    document.getElementById("part2Btn").addEventListener("click", renderItem);
+    document.getElementById("partHomeBtn").addEventListener("click", () => go("home"));
+    window.scrollTo({ top: 0 });
+    return;
+  }
   if (session.itemIndex + 1 < session.lesson.items.length) {
     session.itemIndex += 1;
     session.phase = "learn";
@@ -712,6 +891,12 @@ function advanceItem() {
 /* ---------- Quiz ---------- */
 function distractors(item, field, count) {
   const pool = [];
+  if (isBasic()) {
+    for (const it of basicPoolItems()) {
+      if (it[field] !== item[field] && !pool.includes(it[field])) pool.push(it[field]);
+    }
+    if (pool.length >= count) return shuffle(pool).slice(0, count);
+  }
   for (const l of LESSONS) for (const it of l.items) {
     if (it[field] !== item[field] && !pool.includes(it[field])) pool.push(it[field]);
   }
@@ -719,7 +904,8 @@ function distractors(item, field, count) {
 }
 function startQuiz() {
   const types = ["meaning", "listen", "type"];
-  session.quiz = session.lesson.items.map((item, i) => ({ item, type: types[i % types.length] }));
+  const quizItems = isBasic() ? shuffle(session.lesson.items).slice(0, 3) : session.lesson.items;
+  session.quiz = quizItems.map((item, i) => ({ item, type: types[i % types.length] }));
   session.quizIndex = 0;
   session.score = 0;
   session.phase = "quiz";
@@ -820,7 +1006,7 @@ function renderFinish() {
   markStudyDay();
   saveState();
   addXP(firstTime ? 30 + score * 2 : 5, firstTime ? "Lesson " + lesson.id + " complete" : "Lesson repeated");
-  const nextId = nextLessonId();
+  const nextId = isBasic() ? nextBasicLessonId() : nextLessonId();
   $app.innerHTML = `
     <section class="hero2">
       <div class="herotext">
@@ -1262,6 +1448,1274 @@ function renderGrammarModule() {
   window.scrollTo({ top: 0 });
 }
 
+
+/* ---------- v3: Basic A1, S Pen Writing First ---------- */
+function seededPick(arr, seedStr, n) {
+  let h = 2166136261 >>> 0;
+  const s = String(seedStr);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let a = h >>> 0;
+  const rng = () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const copy = arr.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, Math.min(n, copy.length));
+}
+function copyText(text, msg) {
+  const done = () => toast(msg || "Copied. Paste it in the other app.");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); done(); }
+  catch (e) { toast("Copy did not work here. Long-press the text to copy it."); }
+  ta.remove();
+}
+function downloadText(filename, text, type) {
+  const blob = new Blob([text], { type: type || "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+function basicWordByNo(no) {
+  const k = String(no).toLowerCase();
+  return basicPoolItems().find(it => it.no.toLowerCase() === k) ||
+    { no, pron: "", en: no, example: "", exampleEn: "" };
+}
+function modeToggleHtml() {
+  return `<div class="modetoggle" role="group" aria-label="Choose Basic A1 or Full mode">
+    <button type="button" class="btn ${isBasic() ? "primary" : ""}" id="modeBasicBtn" aria-pressed="${isBasic()}">Basic A1</button>
+    <button type="button" class="btn ${!isBasic() ? "primary" : ""}" id="modeFullBtn" aria-pressed="${!isBasic()}">Full</button>
+  </div>`;
+}
+function wireModeToggle() {
+  const b = document.getElementById("modeBasicBtn");
+  const f = document.getElementById("modeFullBtn");
+  if (b) b.addEventListener("click", () => { if (!isBasic()) setMode("basic"); });
+  if (f) f.addEventListener("click", () => { if (isBasic()) setMode("full"); });
+}
+function basicLessonBtn(l, nextId) {
+  const isDone = Boolean(state.completed[l.id]);
+  const unlocked = isUnlocked(l.id);
+  const isNext = l.id === nextId;
+  return `<button type="button" class="lessonbtn ${isDone ? "done" : ""} ${isNext ? "next" : ""} ${unlocked ? "" : "locked"}" data-lesson="${l.id}" ${unlocked ? "" : "disabled"} aria-label="Lesson ${l.id}: ${esc(l.title)}${isDone ? ", done" : unlocked ? "" : ", locked"}">
+    <span class="n">${isDone ? "✓" : unlocked ? l.id : "🔒"}</span>
+    <span><strong>Lesson ${l.id}: ${esc(l.title)}</strong><small>${esc(l.goal)}</small></span>
+  </button>`;
+}
+function galaxySuggested() {
+  const B = basicData();
+  if (!B || !B.galaxyMissions || !B.galaxyMissions.length) return null;
+  const day = Math.floor(Date.now() / 86400000);
+  return B.galaxyMissions[day % B.galaxyMissions.length];
+}
+
+function renderBasicHome() {
+  const B = basicData();
+  const c = step0Counts();
+  const s0done = step0Done();
+  const nextId = nextBasicLessonId();
+  const next = nextId ? LESSONS.find(l => l.id === nextId) : null;
+  const a1done = a1CompletedCount();
+  const pct = Math.round((a1done / 30) * 100);
+  const lv = levelInfo();
+  const streak = streakDays();
+  const weak = weakWords().length;
+  const todayDone = state.basicDailyDone === today();
+  const mission = galaxySuggested();
+  let primaryLabel, primaryAction;
+  if (!s0done) {
+    primaryLabel = step0Started() ? "▶ Continue Step 0 — letters & first words" : "▶ Start Here — Step 0";
+    primaryAction = "step0";
+  } else if (next) {
+    primaryLabel = `▶ Continue: Lesson ${next.id} — ${next.title}`;
+    primaryAction = "lesson";
+  } else {
+    primaryLabel = "▶ Today's Basic Writing";
+    primaryAction = "todaywriting";
+  }
+  $app.innerHTML = `
+    <section class="hero2 basichero">
+      <div class="herotext">
+        <p class="pill">Basic A1 · very basic first</p>
+        <h1>Hei, Sunil. One word at a time.</h1>
+        <p>You know nothing yet? Perfect. Start slow. <strong>Write with your S Pen</strong> in almost every step. Slow is good.</p>
+        ${modeToggleHtml()}
+        <div class="btnrow">
+          <button class="btn primary bigprimary" id="primaryBtn" type="button">${esc(primaryLabel)}</button>
+        </div>
+        <p class="muted">Step 0: letters ${c.letters}/${c.lettersTotal} · numbers ${c.numbers}/${c.numbersTotal} · first phrases ${c.phrases}/${c.phrasesTotal}</p>
+      </div>
+      ${artMascot("fox", "happy", "heromascot")}
+    </section>
+
+    <section class="card dash">
+      <div class="ringwrap" role="img" aria-label="A1 basics progress ${pct} percent">
+        <svg viewBox="0 0 120 120" class="ring"><circle cx="60" cy="60" r="52" class="ringbg"/><circle cx="60" cy="60" r="52" class="ringfg" stroke-dasharray="${(pct / 100 * 326.7).toFixed(1)} 326.7"/></svg>
+        <div class="ringtext"><strong>${pct}%</strong><small>A1 basics</small></div>
+      </div>
+      <div class="dashmain">
+        <h2>Today's Basic Writing ${todayDone ? "✓ done" : ""}</h2>
+        <p>Five minutes: write <strong>1 letter + 3 words</strong>, then 1 circle/connect game. With your S Pen.</p>
+        <p><span class="pill">Level ${lv.level}</span> <span class="pill">${lv.xp} XP</span>
+           <span class="pill">${streak} day streak</span> <span class="pill">${a1done}/30 A1 lessons</span>
+           ${weak ? `<span class="pill">${weak} weak word(s)</span>` : ""}</p>
+        <div class="btnrow">
+          <button class="btn blue" id="todayWriteBtn" type="button">${todayDone ? "Write again (practice)" : "✎ Start today's writing"}</button>
+          ${weak ? `<button class="btn" data-goto="review" type="button">Review weak words</button>` : ""}
+        </div>
+      </div>
+      ${artMascot("cat", "happy", "dashmascot")}
+    </section>
+
+    <section class="grid cols3 navcards">
+      <button type="button" class="navcard" id="step0Card">
+        ${artMascot("bird", "happy", "navmascot")}
+        <span><strong>Start Here — Step 0</strong><small>Letters A–Å, numbers, hei and takk. Trace and write.</small></span>
+      </button>
+      <button type="button" class="navcard" data-goto="writing">
+        ${artMascot("fox", "happy", "navmascot")}
+        <span><strong>✎ S Pen Writing School</strong><small>Trace, copy, write from memory, listen &amp; write.</small></span>
+      </button>
+      <button type="button" class="navcard" data-goto="games">
+        ${artMascot("viking", "happy", "navmascot")}
+        <span><strong>Basic Games</strong><small>Match, listen, circle and connect. Only basic words.</small></span>
+      </button>
+    </section>
+
+    ${mission ? `<section class="card galaxycard">
+      <p class="pill">Galaxy AI Companion · optional fun</p>
+      <h2>Today's phone mission: ${esc(mission.title)}</h2>
+      <p>${esc(mission.sub)} Uses <strong>${esc(mission.feature)}</strong> on your S26 Ultra, then you write here with your S Pen.</p>
+      <p class="muted">Honest note: this web app cannot call Galaxy AI directly. You use the phone feature next to the app, then mark it done yourself.</p>
+      <div class="btnrow">
+        <button class="btn primary" id="galaxyTodayBtn" type="button">Open today's mission</button>
+        <button class="btn" data-goto="galaxy" type="button">All Galaxy AI missions</button>
+      </div>
+    </section>` : ""}
+
+    <section class="card">
+      <h2>Basic lessons 1–12</h2>
+      <p class="muted">Letters, greetings, numbers, food, shopping, bus and train. Each lesson: look, trace, copy, write, play, tiny quiz. Part 1 is only 4 words.</p>
+      <div class="lessonmap">
+        ${LESSONS.filter(l => l.id <= 12).map(l => basicLessonBtn(l, nextId)).join("")}
+      </div>
+      <details class="laterbox">
+        <summary>More A1 lessons 13–30 (still basic, take your time)</summary>
+        <div class="lessonmap" style="margin-top:.8rem">
+          ${LESSONS.filter(l => l.id >= 13 && l.id <= 30).map(l => basicLessonBtn(l, nextId)).join("")}
+        </div>
+      </details>
+      <details class="laterbox">
+        <summary>Later — after A1 basics (not now)</summary>
+        <p class="muted">These are here for later. You do not need them now. Finish basic A1 first, slow and happy.</p>
+        <div class="lessonmap">
+          ${LESSONS.filter(l => l.id >= 31).map(l => `
+            <div class="lessonbtn locked" aria-label="Lesson ${l.id} locked in Basic mode">
+              <span class="n">🔒</span>
+              <span><strong>Lesson ${l.id}: ${esc(l.title)}</strong><small>Later — after A1 basics. Switch to Full mode only when you feel ready.</small></span>
+            </div>`).join("")}
+        </div>
+        <div class="roadmap" aria-label="Roadmap">
+          <div class="roadstep now"><strong>A1</strong><small>You are here<br>${a1done}/30 done</small></div>
+          <div class="roadarrow">→</div>
+          <div class="roadstep"><strong>A2</strong><small>Later<br>lessons 31–36</small></div>
+          <div class="roadarrow">→</div>
+          <div class="roadstep"><strong>B1</strong><small>Much later<br>coming next</small></div>
+        </div>
+        <div class="btnrow">
+          <button class="btn" data-goto="explore" type="button">Explore (later)</button>
+          <button class="btn" data-goto="stories" type="button">Stories (later)</button>
+          <button class="btn" data-goto="grammar" type="button">Grammar (later)</button>
+          <button class="btn" data-goto="phrasebook" type="button">Phrasebook</button>
+          <button class="btn" data-goto="flashcards" type="button">Flashcards</button>
+          <button class="btn" id="freedrawBtn" type="button">✎ Free draw</button>
+        </div>
+      </details>
+      <div class="btnrow"><button class="btn" id="resetBtn" type="button">Reset progress</button></div>
+    </section>`;
+  wireModeToggle();
+  document.getElementById("primaryBtn").addEventListener("click", () => {
+    if (primaryAction === "step0") go("step0");
+    else if (primaryAction === "lesson") startLesson(next.id);
+    else go("todaywriting");
+  });
+  document.getElementById("todayWriteBtn").addEventListener("click", () => go("todaywriting"));
+  document.getElementById("step0Card").addEventListener("click", () => go("step0"));
+  const gt = document.getElementById("galaxyTodayBtn");
+  if (gt && mission) gt.addEventListener("click", () => renderGalaxyMission(mission.id));
+  const fd = document.getElementById("freedrawBtn");
+  if (fd) fd.addEventListener("click", () => go("freedraw"));
+  $app.querySelectorAll("[data-goto]").forEach(b => b.addEventListener("click", () => go(b.dataset.goto)));
+  $app.querySelectorAll("[data-lesson]").forEach(b => b.addEventListener("click", () => startLesson(Number(b.dataset.lesson))));
+  document.getElementById("resetBtn").addEventListener("click", () => {
+    if (confirm("Reset all progress? Lessons, XP, badges, Step 0, writing and study days will be cleared. This cannot be undone.")) {
+      const keepMode = state.mode, keepTheme = state.theme;
+      state = freshState(keepTheme);
+      state.mode = keepMode;
+      saveState(); updateNavMode();
+      toast("Progress reset. Start again at Step 0.");
+      renderHome();
+    }
+  });
+}
+
+/* ---------- Step 0: before Lesson 1, all writing ---------- */
+function renderStep0() {
+  const B = basicData();
+  if (!B) { go("home"); return; }
+  const c = step0Counts();
+  const nextLetter = B.alphabet.findIndex(a => !state.step0.letters[a.upper]);
+  const nextNumber = B.numbers.findIndex(n => !state.step0.numbers[n.n]);
+  const nextPhrase = B.step0Phrases.findIndex((p, i) => !state.step0.phrases[i]);
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <section class="card" style="text-align:center">
+      ${artMascot("bird", "happy", "dashmascot")}
+      <h1>Start Here — Step 0</h1>
+      <p class="meaning">Before Lesson 1. Only letters, numbers and first words.</p>
+      <p class="muted">Trace with your S Pen. Then write from memory. One at a time. Slow is good.</p>
+      <p><span class="pill">Letters ${c.letters}/${c.lettersTotal}</span>
+         <span class="pill">Numbers ${c.numbers}/${c.numbersTotal}</span>
+         <span class="pill">First phrases ${c.phrases}/${c.phrasesTotal}</span></p>
+      ${step0Done() ? `<p class="feedback ok">✓ Step 0 done! You can do Lesson 1 now, or write letters again any time.</p>
+        <div class="btnrow" style="justify-content:center"><button class="btn primary" id="lesson1Btn" type="button">Start Lesson 1 →</button></div>` : ""}
+    </section>
+    <section class="card">
+      <h2>1. Letters A–Å</h2>
+      <p class="muted">Tap a letter. Trace big, trace small, write from memory.</p>
+      <div class="lettergrid">
+        ${B.alphabet.map((a, i) => `<button type="button" class="letterbtn ${state.step0.letters[a.upper] ? "done" : ""} ${i === nextLetter ? "next" : ""}" data-letter="${i}" aria-label="Letter ${a.upper} ${a.lower}${state.step0.letters[a.upper] ? ", done" : ""}">${state.step0.letters[a.upper] ? "✓ " : ""}${a.upper}${a.lower}</button>`).join("")}
+      </div>
+      ${nextLetter >= 0 ? `<div class="btnrow"><button class="btn primary" id="nextLetterBtn" type="button">✎ Write next letter: ${B.alphabet[nextLetter].upper}${B.alphabet[nextLetter].lower}</button></div>` : ""}
+    </section>
+    <section class="card">
+      <h2>2. Numbers 0–10</h2>
+      <div class="lettergrid">
+        ${B.numbers.map((n, i) => `<button type="button" class="letterbtn ${state.step0.numbers[n.n] ? "done" : ""} ${i === nextNumber ? "next" : ""}" data-number="${i}" aria-label="Number ${n.n}, ${esc(n.no)}${state.step0.numbers[n.n] ? ", done" : ""}">${state.step0.numbers[n.n] ? "✓ " : ""}${n.n}</button>`).join("")}
+      </div>
+      ${nextNumber >= 0 ? `<div class="btnrow"><button class="btn primary" id="nextNumberBtn" type="button">✎ Write next number: ${B.numbers[nextNumber].n} — ${esc(B.numbers[nextNumber].no)}</button></div>` : ""}
+    </section>
+    <section class="card">
+      <h2>3. Your first phrases</h2>
+      <div class="lessonmap">
+        ${B.step0Phrases.map((p, i) => `
+          <button type="button" class="lessonbtn ${state.step0.phrases[i] ? "done" : ""} ${i === nextPhrase ? "next" : ""}" data-phrase="${i}">
+            <span class="n">${state.step0.phrases[i] ? "✓" : i + 1}</span>
+            <span><strong lang="nb">${esc(p.no)}</strong><small>${esc(p.en)} · say: ${esc(p.pron)}</small></span>
+          </button>`).join("")}
+      </div>
+      <div class="btnrow"><button class="btn" id="lesson1Btn2" type="button">Go to Lesson 1 (you can come back here any time)</button></div>
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  $app.querySelectorAll("[data-letter]").forEach(b => b.addEventListener("click", () => renderStep0Letter(Number(b.dataset.letter), "big")));
+  $app.querySelectorAll("[data-number]").forEach(b => b.addEventListener("click", () => renderStep0Number(Number(b.dataset.number), "trace")));
+  $app.querySelectorAll("[data-phrase]").forEach(b => b.addEventListener("click", () => renderStep0Phrase(Number(b.dataset.phrase), "trace")));
+  const nl = document.getElementById("nextLetterBtn");
+  if (nl) nl.addEventListener("click", () => renderStep0Letter(nextLetter, "big"));
+  const nn = document.getElementById("nextNumberBtn");
+  if (nn) nn.addEventListener("click", () => renderStep0Number(nextNumber, "trace"));
+  const l1 = document.getElementById("lesson1Btn");
+  if (l1) l1.addEventListener("click", () => startLesson(1));
+  document.getElementById("lesson1Btn2").addEventListener("click", () => startLesson(1));
+  window.scrollTo({ top: 0 });
+}
+function step0Shell(title, sub, bodyHtml) {
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Step 0</button>
+    <section class="card">
+      <h1>${esc(title)}</h1>
+      <p class="muted">${esc(sub)}</p>
+      ${bodyHtml}
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("step0"));
+  window.scrollTo({ top: 0 });
+}
+function renderStep0Letter(index, phase) {
+  const B = basicData();
+  const a = B.alphabet[index];
+  if (!a) { go("step0"); return; }
+  const phases = { big: "Trace the big letter", small: "Trace the small letter", memory: "Write from memory" };
+  const guide = phase === "big" ? a.upper : phase === "small" ? a.lower : "";
+  step0Shell(`Letter ${a.upper}${a.lower} — ${phases[phase]}`,
+    `Say: ${a.pron}. Example: ${a.example} = ${a.exampleEn}. Write with your S Pen.`,
+    `<div class="bigword" style="text-align:center">${a.upper} ${a.lower}</div>
+     <p style="text-align:center"><span lang="nb"><strong>${esc(a.example)}</strong></span> = ${esc(a.exampleEn)}</p>
+     <div id="canvasSlot"></div>
+     <div id="answerSlot"></div>
+     <div class="btnrow" id="stepBtns">
+       <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+       ${phase !== "memory"
+         ? `<button class="btn primary" id="nextBtn" type="button">${phase === "big" ? "Trace small letter →" : "Write from memory →"}</button>`
+         : `<button class="btn blue" id="showBtn" type="button">Show answer</button>`}
+     </div>
+     <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>`);
+  const pad = makeCanvas(guide, { expected: a.upper + a.lower });
+  document.getElementById("canvasSlot").appendChild(pad.el);
+  document.getElementById("listenBtn").addEventListener("click", () => speak(a.example, a.pron));
+  const advance = () => {
+    if (phase === "big") renderStep0Letter(index, "small");
+    else if (phase === "small") renderStep0Letter(index, "memory");
+    else go("step0");
+  };
+  const nextBtn = document.getElementById("nextBtn");
+  if (nextBtn) nextBtn.addEventListener("click", advance);
+  document.getElementById("skipBtn").addEventListener("click", advance);
+  const showBtn = document.getElementById("showBtn");
+  if (showBtn) showBtn.addEventListener("click", () => {
+    pad.setGuide(a.upper + a.lower);
+    document.getElementById("answerSlot").innerHTML =
+      `<div class="example"><div class="no">${a.upper} ${a.lower}</div><div class="muted">Say: ${esc(a.pron)} · ${esc(a.example)} = ${esc(a.exampleEn)}</div></div>`;
+    const btns = document.getElementById("stepBtns");
+    btns.innerHTML = `
+      <button class="btn good" id="gotBtn" type="button">✓ I got it</button>
+      <button class="btn" id="againBtn" type="button">↻ Try again later</button>`;
+    document.getElementById("gotBtn").addEventListener("click", () => {
+      const first = !state.step0.letters[a.upper];
+      state.step0.letters[a.upper] = today();
+      markStudyDay(); saveState();
+      if (first) addXP(2, "Letter " + a.upper + a.lower);
+      const next = B.alphabet.findIndex(x => !state.step0.letters[x.upper]);
+      if (next >= 0) renderStep0Letter(next, "big"); else go("step0");
+    });
+    document.getElementById("againBtn").addEventListener("click", () => go("step0"));
+  });
+}
+function renderStep0Number(index, phase) {
+  const B = basicData();
+  const n = B.numbers[index];
+  if (!n) { go("step0"); return; }
+  step0Shell(`Number ${n.n} — ${phase === "trace" ? "Trace it" : "Write from memory"}`,
+    `Norwegian: ${n.no}. Say: ${n.pron}. Means: ${n.en}. Write with your S Pen.`,
+    `<div class="bigword" style="text-align:center">${n.n} · <span lang="nb">${esc(n.no)}</span></div>
+     <div id="canvasSlot"></div>
+     <div id="answerSlot"></div>
+     <div class="btnrow" id="stepBtns">
+       <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+       ${phase === "trace"
+         ? `<button class="btn primary" id="nextBtn" type="button">Write from memory →</button>`
+         : `<button class="btn blue" id="showBtn" type="button">Show answer</button>`}
+     </div>
+     <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>`);
+  const pad = makeCanvas(phase === "trace" ? `${n.n} ${n.no}` : "", { expected: n.no });
+  document.getElementById("canvasSlot").appendChild(pad.el);
+  document.getElementById("listenBtn").addEventListener("click", () => speak(n.no, n.pron));
+  const advance = () => phase === "trace" ? renderStep0Number(index, "memory") : go("step0");
+  const nextBtn = document.getElementById("nextBtn");
+  if (nextBtn) nextBtn.addEventListener("click", advance);
+  document.getElementById("skipBtn").addEventListener("click", advance);
+  const showBtn = document.getElementById("showBtn");
+  if (showBtn) showBtn.addEventListener("click", () => {
+    pad.setGuide(`${n.n} ${n.no}`);
+    document.getElementById("answerSlot").innerHTML =
+      `<div class="example"><div class="no">${n.n} · ${esc(n.no)}</div><div class="muted">Say: ${esc(n.pron)}</div></div>`;
+    document.getElementById("stepBtns").innerHTML = `
+      <button class="btn good" id="gotBtn" type="button">✓ I got it</button>
+      <button class="btn" id="againBtn" type="button">↻ Try again later</button>`;
+    document.getElementById("gotBtn").addEventListener("click", () => {
+      const first = !state.step0.numbers[n.n];
+      state.step0.numbers[n.n] = today();
+      markStudyDay(); saveState();
+      if (first) addXP(2, "Number " + n.n);
+      const next = B.numbers.findIndex(x => !state.step0.numbers[x.n]);
+      if (next >= 0) renderStep0Number(next, "trace"); else go("step0");
+    });
+    document.getElementById("againBtn").addEventListener("click", () => go("step0"));
+  });
+}
+function renderStep0Phrase(index, phase) {
+  const B = basicData();
+  const p = B.step0Phrases[index];
+  if (!p) { go("step0"); return; }
+  step0Shell(`${phase === "trace" ? "Trace" : "Write from memory"}: ${p.no}`,
+    `${p.en}. Say: ${p.pron}. Write with your S Pen.`,
+    `${phase === "trace" ? `<div class="bigword" lang="nb" style="text-align:center">${esc(p.no)}</div>` : `<p class="meaning" style="text-align:center">English: ${esc(p.en)}</p>`}
+     <div id="canvasSlot"></div>
+     <div id="answerSlot"></div>
+     <div class="btnrow" id="stepBtns">
+       <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+       ${phase === "trace"
+         ? `<button class="btn primary" id="nextBtn" type="button">Write from memory →</button>`
+         : `<button class="btn blue" id="showBtn" type="button">Show answer</button>`}
+     </div>
+     <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>`);
+  const pad = makeCanvas(phase === "trace" ? p.no : "", { expected: p.no });
+  document.getElementById("canvasSlot").appendChild(pad.el);
+  document.getElementById("listenBtn").addEventListener("click", () => speak(p.no, p.pron));
+  const advance = () => phase === "trace" ? renderStep0Phrase(index, "memory") : go("step0");
+  const nextBtn = document.getElementById("nextBtn");
+  if (nextBtn) nextBtn.addEventListener("click", advance);
+  document.getElementById("skipBtn").addEventListener("click", advance);
+  const showBtn = document.getElementById("showBtn");
+  if (showBtn) showBtn.addEventListener("click", () => {
+    pad.setGuide(p.no);
+    document.getElementById("answerSlot").innerHTML =
+      `<div class="example"><div class="no" lang="nb">${esc(p.no)}</div><div class="muted">Say: ${esc(p.pron)} · ${esc(p.en)}</div></div>`;
+    document.getElementById("stepBtns").innerHTML = `
+      <button class="btn good" id="gotBtn" type="button">✓ I got it</button>
+      <button class="btn" id="againBtn" type="button">↻ Try again later</button>`;
+    document.getElementById("gotBtn").addEventListener("click", () => {
+      const first = !state.step0.phrases[index];
+      state.step0.phrases[index] = today();
+      markWord(p.no, "known");
+      markStudyDay(); saveState();
+      if (first) addXP(3, "First phrase");
+      const next = B.step0Phrases.findIndex((x, i) => !state.step0.phrases[i]);
+      if (next >= 0) renderStep0Phrase(next, "trace"); else go("step0");
+    });
+    document.getElementById("againBtn").addEventListener("click", () => { markWord(p.no, "weak"); go("step0"); });
+  });
+}
+
+/* ---------- S Pen Writing School ---------- */
+function renderWritingSchool() {
+  const B = basicData();
+  const sheets = B ? B.worksheets : [];
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <section class="card" style="text-align:center">
+      ${artMascot("fox", "happy", "dashmascot")}
+      <h1>✎ S Pen Writing School</h1>
+      <p class="meaning">Write a little every day. Slow is good.</p>
+      <p class="muted">Take out your S Pen. On PC, use the mouse. Honest check: you mark yourself.</p>
+      <div class="btnrow" style="justify-content:center">
+        <button class="btn primary" id="todayBtn" type="button">Today's Basic Writing</button>
+        <button class="btn" id="step0Btn" type="button">Step 0 letters</button>
+      </div>
+    </section>
+    <section class="grid cols3 navcards">
+      ${sheets.map(w => `
+        <button type="button" class="navcard" data-sheet="${w.id}">
+          <span class="sheeticon" aria-hidden="true">${esc(w.icon)}</span>
+          <span><strong>${esc(w.title)}</strong>
+          <small>${esc(w.sub)}${state.writing.done[w.id] === today() ? " ✓ done today" : ""}${state.writing.counts[w.id] ? ` · practised ${state.writing.counts[w.id]} time(s)` : ""}</small></span>
+        </button>`).join("")}
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  document.getElementById("todayBtn").addEventListener("click", () => go("todaywriting"));
+  document.getElementById("step0Btn").addEventListener("click", () => go("step0"));
+  $app.querySelectorAll("[data-sheet]").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.sheet === "handflash") go("handflash");
+    else renderWorksheet(b.dataset.sheet);
+  }));
+  window.scrollTo({ top: 0 });
+}
+function worksheetQueue(kind) {
+  const B = basicData();
+  const pool = basicPoolItems().filter(it => it.no.split(/\s+/).length <= 2);
+  if (kind === "letters") {
+    return shuffle(B.alphabet).slice(0, 8).map(a => ({
+      no: a.upper + a.lower, pron: a.pron, en: `the letter ${a.upper}${a.lower} — ${a.example} = ${a.exampleEn}`,
+      guide: a.upper + " " + a.lower, mode: "trace", speakText: a.example
+    }));
+  }
+  if (kind === "words") {
+    return shuffle(pool).slice(0, 8).map(it => ({ ...it, guide: it.no, mode: "trace" }));
+  }
+  if (kind === "copy") {
+    return shuffle(B.copySentences).slice(0, 6).map(s => ({ ...s, guide: "", mode: "copy" }));
+  }
+  if (kind === "memory") {
+    return shuffle(pool).slice(0, 8).map(it => ({ ...it, guide: "", mode: "memory" }));
+  }
+  if (kind === "dictation") {
+    return shuffle(pool).slice(0, 8).map(it => ({ ...it, guide: "", mode: "dictation" }));
+  }
+  if (kind === "missing") {
+    return shuffle(pool.filter(it => it.no.replace(/\s/g, "").length >= 3)).slice(0, 6).map(it => {
+      const words = it.no.split(/\s+/);
+      let wi = 0;
+      words.forEach((w, i) => { if (w.length > words[wi].length) wi = i; });
+      const chars = words[wi].split("");
+      const special = chars.map((c, i) => /[æøå]/i.test(c) ? i : -1).filter(i => i >= 0);
+      const vowels = chars.map((c, i) => /[aeiouy]/i.test(c) && i > 0 ? i : -1).filter(i => i >= 0);
+      const cands = special.length ? special : vowels.length ? vowels : chars.map((c, i) => i).slice(1);
+      const bi = cands[Math.floor(Math.random() * cands.length)] || 0;
+      const masked = words.map((w, i) => i === wi ? w.split("").map((c, j) => j === bi ? "_" : c).join("") : w).join(" ");
+      return { ...it, guide: "", mode: "missing", masked, missingLetter: words[wi].charAt(bi) };
+    });
+  }
+  return [];
+}
+let sheetState = null;
+function renderWorksheet(kind) {
+  const B = basicData();
+  const meta = B.worksheets.find(w => w.id === kind) || { title: "Writing", sub: "" };
+  sheetState = { kind, title: meta.title, queue: worksheetQueue(kind), index: 0, score: 0,
+    xpToday: state.writing.done[kind] !== today() };
+  renderWorksheetItem();
+}
+function renderWorksheetItem() {
+  const { kind, title, queue, index } = sheetState;
+  if (index >= queue.length) { renderWorksheetFinish(); return; }
+  const item = queue[index];
+  const isTrace = item.mode === "trace";
+  const isCopy = item.mode === "copy";
+  const needsCheck = ["memory", "dictation", "missing"].includes(item.mode);
+  let prompt = "";
+  if (isTrace) prompt = `<p>Trace over the faint letters. Say it: <strong>${esc(item.pron)}</strong> · ${esc(item.en)}</p>`;
+  else if (isCopy) prompt = `<p>Look. Then write the sentence under it.</p>
+    <div class="bigword" lang="nb" style="font-size:clamp(1.6rem,6vw,2.4rem)">${esc(item.no)}</div>
+    <p class="pron">Say: ${esc(item.pron)} · ${esc(item.en)}</p>`;
+  else if (item.mode === "memory") prompt = `${artIcon(item, "bigicon")}
+    <p class="meaning">English: ${esc(item.en)}</p><p>Write the Norwegian word from memory.</p>`;
+  else if (item.mode === "dictation") prompt = `<p>Listen. Write the word you hear with your S Pen.</p>
+    <p class="muted">No Norwegian voice? The pronunciation will show when you tap Listen.</p>`;
+  else if (item.mode === "missing") prompt = `${artIcon(item, "bigicon")}
+    <div class="bigword" style="letter-spacing:.08em">${esc(item.masked)}</div>
+    <p class="meaning">${esc(item.en)}</p><p>Write the missing letter — or the whole word.</p>`;
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Writing School</button>
+    <section class="card">
+      <h1>✎ ${esc(title)}</h1>
+      <p class="muted">${index + 1} of ${queue.length} · Write with your S Pen. Slow is good.</p>
+      ${prompt}
+      <div id="canvasSlot"></div>
+      <div id="answerSlot"></div>
+      ${needsCheck ? `<label class="muted" for="typeInput" style="display:block;margin-top:1rem">Or type your answer to check:</label>
+        <input class="typeinput" id="typeInput" type="text" autocomplete="off" autocapitalize="none" lang="nb" aria-label="Type your answer">
+        <div class="btnrow">${["æ", "ø", "å"].map(ch => `<button type="button" class="btn" data-letter="${ch}" aria-label="Insert ${ch}">${ch}</button>`).join("")}</div>
+        <p class="feedback" id="typeFb" aria-live="polite"></p>` : ""}
+      <div class="btnrow" id="sheetBtns">
+        <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+        ${needsCheck
+          ? `<button class="btn" id="typeCheckBtn" type="button">Check typed</button>
+             <button class="btn primary" id="showBtn" type="button">Show answer</button>`
+          : `<button class="btn primary" id="nextBtn" type="button">${index + 1 < queue.length ? "Next →" : "Finish →"}</button>`}
+      </div>
+      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>
+    </section>`;
+  const pad = makeCanvas(item.guide || "", { expected: item.no });
+  document.getElementById("canvasSlot").appendChild(pad.el);
+  document.getElementById("backBtn").addEventListener("click", () => go("writing"));
+  document.getElementById("listenBtn").addEventListener("click", () => speak(item.speakText || item.no, item.pron));
+  if (item.mode === "dictation") speak(item.no, item.pron);
+  const advance = (gotIt) => {
+    state.writing.counts[kind] = (state.writing.counts[kind] || 0) + 1;
+    if (gotIt) sheetState.score += 1;
+    saveState();
+    sheetState.index += 1;
+    renderWorksheetItem();
+  };
+  document.getElementById("skipBtn").addEventListener("click", () => advance(false));
+  const nextBtn = document.getElementById("nextBtn");
+  if (nextBtn) nextBtn.addEventListener("click", () => advance(true));
+  $app.querySelectorAll("[data-letter]").forEach(b => b.addEventListener("click", () => {
+    const input = document.getElementById("typeInput");
+    input.value += b.dataset.letter;
+    input.focus();
+  }));
+  const typeCheck = document.getElementById("typeCheckBtn");
+  if (typeCheck) typeCheck.addEventListener("click", () => {
+    const raw = document.getElementById("typeInput").value.trim().toLowerCase();
+    const fb = document.getElementById("typeFb");
+    const ok = raw === item.no.toLowerCase() ||
+      (item.missingLetter && raw === item.missingLetter.toLowerCase());
+    if (!raw) { fb.textContent = "Type the word first — or show the answer and mark your writing."; fb.className = "feedback bad"; return; }
+    if (ok) {
+      fb.textContent = "✓ Correct! " + item.no + " = " + item.en;
+      fb.className = "feedback ok";
+      markWord(item.no, "known");
+      document.getElementById("sheetBtns").innerHTML =
+        `<button class="btn primary" id="nextBtn2" type="button">${index + 1 < queue.length ? "Next →" : "Finish →"}</button>`;
+      document.getElementById("nextBtn2").addEventListener("click", () => advance(true));
+    } else {
+      const folded = item.no.toLowerCase().replace(/æ/g, "a").replace(/ø/g, "o").replace(/å/g, "a");
+      fb.textContent = raw === folded && /[æøå]/.test(item.no)
+        ? "So close! Use æ / ø / å, not a / o."
+        : "✗ Not quite. Listen again, or show the answer.";
+      fb.className = "feedback bad";
+    }
+  });
+  const showBtn = document.getElementById("showBtn");
+  if (showBtn) showBtn.addEventListener("click", () => {
+    pad.setGuide(item.no);
+    document.getElementById("answerSlot").innerHTML =
+      `<div class="example"><div class="no" lang="nb">${esc(item.no)}</div>
+       <div class="muted">Say: ${esc(item.pron)} · ${esc(item.en)}</div></div>
+       <p class="muted">Compare with your writing. Be honest — it helps your review list.</p>`;
+    document.getElementById("sheetBtns").innerHTML = `
+      <button class="btn good" id="gotBtn" type="button">✓ I got it</button>
+      <button class="btn" id="againBtn" type="button">↻ Try again later</button>`;
+    document.getElementById("gotBtn").addEventListener("click", () => { markWord(item.no, "known"); advance(true); });
+    document.getElementById("againBtn").addEventListener("click", () => { markWord(item.no, "weak"); advance(false); });
+  });
+  window.scrollTo({ top: 0 });
+}
+function renderWorksheetFinish() {
+  const { kind, title, queue, score, xpToday } = sheetState;
+  const firstToday = state.writing.done[kind] !== today();
+  state.writing.done[kind] = today();
+  markStudyDay(); saveState();
+  if (firstToday && xpToday) addXP(10, title + " done");
+  $app.innerHTML = `
+    <section class="card" style="text-align:center">
+      ${artMascot("fox", "proud", "dashmascot")}
+      <h1>${esc(title)} — done!</h1>
+      <p class="meaning">You wrote ${queue.length} item(s). Score: ${score} / ${queue.length}.</p>
+      <p class="muted">${firstToday ? "+10 XP for today's worksheet." : "Practice again — no extra XP today. Still good writing!"}</p>
+      <div class="btnrow" style="justify-content:center">
+        <button class="btn primary" id="againBtn" type="button">Write more</button>
+        <button class="btn blue" id="schoolBtn" type="button">Writing School</button>
+        <button class="btn" id="homeBtn" type="button">Home</button>
+      </div>
+    </section>`;
+  document.getElementById("againBtn").addEventListener("click", () => renderWorksheet(kind));
+  document.getElementById("schoolBtn").addEventListener("click", () => go("writing"));
+  document.getElementById("homeBtn").addEventListener("click", () => go("home"));
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------- Lesson play step: circle / connect with S Pen ---------- */
+function renderLessonPlay(head, item) {
+  const mode = session.itemIndex % 2 === 0 ? "circle" : "connect";
+  const others = shuffle(basicPoolItems().filter(it => it.no.toLowerCase() !== item.no.toLowerCase())).slice(0, 2);
+  const options = shuffle([item, ...others]);
+  $app.innerHTML = `${head}
+    <section class="card">
+      <h2>${mode === "circle" ? "Circle the right word" : "Connect picture to word"}</h2>
+      <p>${mode === "circle"
+        ? `Draw a circle around <strong lang="nb">${esc(item.no)}</strong> (${esc(item.en)}) with your S Pen.`
+        : `Draw a line from the picture to <strong lang="nb">${esc(item.no)}</strong> with your S Pen.`}
+        On PC, use the mouse. You can also tap.</p>
+      <div class="playstage" id="playStage">
+        ${mode === "connect" ? `<div class="playsource" data-source="1" aria-label="Picture: ${esc(item.en)}">${artIcon(item, "bigicon")}<span>${esc(item.en)}</span></div>` : ""}
+        <div class="playoptions">
+          ${options.map(it => `<button type="button" class="tile playopt" data-no="${esc(it.no)}" lang="nb">${esc(it.no)}</button>`).join("")}
+        </div>
+        <canvas id="playCanvas" aria-label="Draw here with your S Pen"></canvas>
+      </div>
+      <p class="feedback" id="playFb" aria-live="polite"></p>
+      <div class="btnrow" id="playBtns">
+        <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+        <button class="btn" id="showBtn" type="button">Show answer</button>
+      </div>
+      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>
+    </section>`;
+  const playBack = document.getElementById("backBtn");
+  if (playBack) playBack.addEventListener("click", () => go("home"));
+  document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
+  document.getElementById("skipBtn").addEventListener("click", advanceItem);
+  let done = false;
+  const finish = (ok) => {
+    if (done) return;
+    done = true;
+    const fb = document.getElementById("playFb");
+    fb.textContent = ok ? `✓ Yes! ${item.no} = ${item.en}. Bra!` : `The answer is ${item.no} = ${item.en}. It will come back in review.`;
+    fb.className = "feedback " + (ok ? "ok" : "bad");
+    markWord(item.no, ok ? "known" : "weak");
+    if (ok) addXP(2, mode === "circle" ? "Circle the word" : "Connect picture to word");
+    $app.querySelectorAll(".playopt").forEach(b => {
+      b.classList.toggle("correct", b.dataset.no === item.no);
+      b.disabled = true;
+    });
+    document.getElementById("playBtns").innerHTML =
+      `<button class="btn primary" id="nextBtn" type="button">Next word →</button>`;
+    document.getElementById("nextBtn").addEventListener("click", advanceItem);
+  };
+  document.getElementById("showBtn").addEventListener("click", () => finish(false));
+  $app.querySelectorAll(".playopt").forEach(b => b.addEventListener("click", () => {
+    // Tap fallback (also keyboard): only when no drawing is in progress.
+    if (!drawing) finish(b.dataset.no === item.no);
+  }));
+  const stage = document.getElementById("playStage");
+  const canvas = document.getElementById("playCanvas");
+  const ctx = canvas.getContext("2d");
+  let drawing = false, points = [];
+  function sizeCanvas() {
+    const r = stage.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.round(r.width * dpr));
+    canvas.height = Math.max(1, Math.round(r.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--red2") || "#d81e42";
+  }
+  sizeCanvas();
+  window.addEventListener("resize", sizeCanvas);
+  function stagePoint(e) {
+    const r = stage.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+  }
+  function drawStroke() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (points.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (const p of points.slice(1)) ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+  canvas.addEventListener("pointerdown", e => {
+    if (done) return;
+    // Play stage accepts pen, mouse and finger (circling/connecting is a game).
+    e.preventDefault();
+    drawing = true; points = [stagePoint(e)];
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!drawing) return;
+    e.preventDefault();
+    points.push(stagePoint(e));
+    drawStroke();
+  });
+  function endPlay(e) {
+    if (!drawing) return;
+    drawing = false;
+    const r = stage.getBoundingClientRect();
+    const optEls = [...$app.querySelectorAll(".playopt")];
+    const rectOf = el => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left - r.left, y: b.top - r.top, w: b.width, h: b.height,
+               cx: b.left - r.left + b.width / 2, cy: b.top - r.top + b.height / 2 };
+    };
+    if (points.length < 4) {
+      // A tap on the canvas: treat as tapping the option under the point.
+      const p = stagePoint(e);
+      const hit = optEls.find(el => {
+        const b = rectOf(el);
+        return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+      });
+      if (hit) finish(hit.dataset.no === item.no);
+      points = []; drawStroke();
+      return;
+    }
+    if (mode === "circle") {
+      const xs = points.map(p => p.x), ys = points.map(p => p.y);
+      const box = { x: Math.min(...xs), y: Math.min(...ys),
+                    w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+      if (box.w * box.h > 0.85 * r.width * r.height) {
+        document.getElementById("playFb").textContent = "That circle is too big. Circle only one word.";
+        document.getElementById("playFb").className = "feedback bad";
+        points = []; drawStroke();
+        return;
+      }
+      const inside = optEls.filter(el => {
+        const b = rectOf(el);
+        return b.cx >= box.x && b.cx <= box.x + box.w && b.cy >= box.y && b.cy <= box.y + box.h;
+      });
+      if (inside.length === 1) finish(inside[0].dataset.no === item.no);
+      else {
+        document.getElementById("playFb").textContent = "Circle one word only. Try again.";
+        document.getElementById("playFb").className = "feedback bad";
+        points = []; drawStroke();
+      }
+    } else {
+      const start = points[0], end = points[points.length - 1];
+      const src = stage.querySelector("[data-source]");
+      const sb = rectOf(src);
+      const near = (p, b, pad) => p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad;
+      const startedAtPicture = near(start, sb, 30);
+      const hit = optEls.find(el => near(end, rectOf(el), 24));
+      if (startedAtPicture && hit) finish(hit.dataset.no === item.no);
+      else {
+        document.getElementById("playFb").textContent = "Draw from the picture to a word, then let go.";
+        document.getElementById("playFb").className = "feedback bad";
+        points = []; drawStroke();
+      }
+    }
+  }
+  canvas.addEventListener("pointerup", endPlay);
+  canvas.addEventListener("pointercancel", () => { drawing = false; points = []; drawStroke(); });
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------- Today's Basic Writing ---------- */
+let todayState = null;
+function renderTodayWriting() {
+  const B = basicData();
+  const dateStr = today();
+  const letter = seededPick(B.alphabet, "letter-" + dateStr, 1)[0];
+  const words = seededPick(basicPoolItems().filter(it => it.no.split(/\s+/).length <= 2), "words-" + dateStr, 3);
+  const playMode = (Math.floor(Date.now() / 86400000) % 2 === 0) ? "circle" : "connect";
+  todayState = { dateStr, letter, words, playMode, step: 0, alreadyDone: state.basicDailyDone === dateStr };
+  renderTodayStep();
+}
+function renderTodayStep() {
+  const { letter, words, playMode, step, alreadyDone } = todayState;
+  const totalSteps = 5; // 1 letter + 3 words + 1 play
+  if (step >= totalSteps) {
+    const first = state.basicDailyDone !== todayState.dateStr;
+    state.basicDailyDone = todayState.dateStr;
+    markStudyDay(); saveState();
+    if (first) addXP(15, "Today's Basic Writing done");
+    $app.innerHTML = `
+      <section class="card" style="text-align:center">
+        ${artMascot("viking", "proud", "dashmascot")}
+        <h1>Today's Basic Writing — done!</h1>
+        <p class="meaning">1 letter, 3 words, 1 game. Five minutes. Bra, Sunil!</p>
+        <p class="muted">${first ? "+15 XP. Come back tomorrow for new words." : "Practice again — no extra XP today. Still good writing!"}</p>
+        <div class="btnrow" style="justify-content:center">
+          <button class="btn primary" id="homeBtn" type="button">Home</button>
+          <button class="btn blue" id="schoolBtn" type="button">Writing School</button>
+          <button class="btn" id="galaxyBtn" type="button">Galaxy AI mission</button>
+        </div>
+      </section>`;
+    document.getElementById("homeBtn").addEventListener("click", () => go("home"));
+    document.getElementById("schoolBtn").addEventListener("click", () => go("writing"));
+    document.getElementById("galaxyBtn").addEventListener("click", () => go("galaxy"));
+    window.scrollTo({ top: 0 });
+    return;
+  }
+  const isLetter = step === 0;
+  const isPlay = step === 4;
+  const item = isLetter ? null : words[Math.min(step - 1, words.length - 1)];
+  const title = isLetter ? `Write the letter ${letter.upper}${letter.lower}`
+    : isPlay ? (playMode === "circle" ? "Circle the right word" : "Connect picture to word")
+    : `Write the word (${step} of 3)`;
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <section class="card">
+      <h1>✎ Today's Basic Writing</h1>
+      <p class="muted">Step ${step + 1} of ${totalSteps} · ${alreadyDone ? "Practice again — " : ""}Write with your S Pen. Slow is good.</p>
+      <div class="progressbar" role="progressbar" aria-valuenow="${step}" aria-valuemin="0" aria-valuemax="${totalSteps}" aria-label="Today's writing progress"><div style="width:${Math.round(step / totalSteps * 100)}%"></div></div>
+      <h2>${esc(title)}</h2>
+      <div id="todayBody"></div>
+      <p class="feedback" id="todayFb" aria-live="polite"></p>
+      <div class="btnrow" id="todayBtns"></div>
+      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  const next = () => { todayState.step += 1; renderTodayStep(); };
+  document.getElementById("skipBtn").addEventListener("click", next);
+  const body = document.getElementById("todayBody");
+  const btns = document.getElementById("todayBtns");
+  if (isLetter) {
+    body.innerHTML = `<p>Say: <strong>${esc(letter.pron)}</strong> · ${esc(letter.example)} = ${esc(letter.exampleEn)}. Trace big and small.</p><div id="canvasSlot"></div>`;
+    document.getElementById("canvasSlot").appendChild(makeCanvas(letter.upper + " " + letter.lower).el);
+    btns.innerHTML = `<button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+      <button class="btn primary" id="nextBtn" type="button">Next: write 3 words →</button>`;
+    document.getElementById("listenBtn").addEventListener("click", () => speak(letter.example, letter.pron));
+    document.getElementById("nextBtn").addEventListener("click", () => {
+      if (!state.step0.letters[letter.upper]) {
+        state.step0.letters[letter.upper] = today(); saveState();
+      }
+      next();
+    });
+  } else if (!isPlay) {
+    body.innerHTML = `${artIcon(item, "bigicon")}
+      <p class="meaning">English: ${esc(item.en)}</p>
+      <p>Write the Norwegian word from memory.</p>
+      <div id="canvasSlot"></div><div id="answerSlot"></div>`;
+    const pad = makeCanvas("", { expected: item.no });
+    document.getElementById("canvasSlot").appendChild(pad.el);
+    btns.innerHTML = `<button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+      <button class="btn primary" id="showBtn" type="button">Show answer</button>`;
+    document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
+    document.getElementById("showBtn").addEventListener("click", () => {
+      pad.setGuide(item.no);
+      document.getElementById("answerSlot").innerHTML =
+        `<div class="example"><div class="no" lang="nb">${esc(item.no)}</div><div class="muted">Say: ${esc(item.pron)} · ${esc(item.en)}</div></div>`;
+      btns.innerHTML = `<button class="btn good" id="gotBtn" type="button">✓ I got it</button>
+        <button class="btn" id="againBtn" type="button">↻ Try again later</button>`;
+      document.getElementById("gotBtn").addEventListener("click", () => { markWord(item.no, "known"); next(); });
+      document.getElementById("againBtn").addEventListener("click", () => { markWord(item.no, "weak"); next(); });
+    });
+  } else {
+    // Reuse the lesson play stage by faking a one-item session context.
+    const target = words[0];
+    body.innerHTML = `<div id="playSlot"></div>`;
+    const savedSession = session;
+    session = { lesson: { id: 0, title: "Today", goal: "", items: [target] },
+                itemIndex: playMode === "circle" ? 0 : 1, phase: "play",
+                quiz: null, quizIndex: 0, score: 0, partBreakShown: true };
+    const head = `<button class="btn" id="backBtn" type="button">← Home</button>
+      <h1>✎ Today's Basic Writing</h1>
+      <p class="muted">Step 5 of 5 · Last one. Write with your S Pen.</p>`;
+    // renderLessonPlay replaces $app; wrap advanceItem via a one-shot override:
+    const realAdvance = advanceItem;
+    advanceItem = function () {
+      // Only intercept the Today play step; if Sunil left via Back and
+      // started a real lesson, delegate to the normal advance.
+      if (!session || !session.lesson || session.lesson.id !== 0) {
+        advanceItem = realAdvance;
+        return realAdvance();
+      }
+      advanceItem = realAdvance;
+      session = savedSession;
+      next();
+    };
+    renderLessonPlay(head, target);
+    // Fix back button to return home (renderLessonPlay wires it to home already).
+  }
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------- Galaxy AI Companion (honest, no fake SDK) ---------- */
+function renderGalaxy() {
+  const B = basicData();
+  const missions = B ? B.galaxyMissions : [];
+  const suggested = galaxySuggested();
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <section class="card galaxycard">
+      <p class="pill">Galaxy AI Companion · Basic A1</p>
+      <h1>Use your S26 Ultra AI with Norwegian</h1>
+      <p>Small, fun missions. Use a real Galaxy AI feature on your phone, then <strong>write with your S Pen here</strong>.</p>
+      <div class="example">
+        <div class="no">Honest note</div>
+        <div class="muted">This web app cannot call Galaxy AI or Samsung SDK APIs directly.
+        You use the phone feature next to the app, then mark the mission done yourself —
+        the app cannot detect Galaxy AI use. Language availability can vary: check Norwegian
+        is downloaded in <strong>Settings &gt; Galaxy AI</strong>. Some features use cloud processing;
+        look for the “process data only on device” privacy option in Galaxy AI settings.</div>
+      </div>
+      ${suggested ? `<p class="meaning">Today's suggested mission: ${esc(suggested.title)}</p>
+      <div class="btnrow"><button class="btn primary" id="suggestedBtn" type="button">Open today's mission</button></div>` : ""}
+    </section>
+    <section class="grid cols3 navcards">
+      ${missions.map(m => `
+        <button type="button" class="navcard" data-mission="${m.id}">
+          <span class="sheeticon" aria-hidden="true">✦</span>
+          <span><strong>${esc(m.title)}</strong>
+          <small>${esc(m.feature)} · ${esc(m.sub)}${state.galaxyDone[m.id] === today() ? " ✓ done today" : state.galaxyDone[m.id] ? " ✓ done before" : ""}</small></span>
+        </button>`).join("")}
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  const sb = document.getElementById("suggestedBtn");
+  if (sb && suggested) sb.addEventListener("click", () => renderGalaxyMission(suggested.id));
+  $app.querySelectorAll("[data-mission]").forEach(b => b.addEventListener("click", () => renderGalaxyMission(b.dataset.mission)));
+  window.scrollTo({ top: 0 });
+}
+function galaxyWriteBlock(word) {
+  return `<h2>Now write with your S Pen</h2>
+    <p>Write: <strong lang="nb">${esc(word)}</strong></p>
+    <div id="galaxyCanvas"></div>`;
+}
+function renderGalaxyMission(id) {
+  const B = basicData();
+  const m = (B.galaxyMissions || []).find(x => x.id === id);
+  if (!m) { go("galaxy"); return; }
+  const word = m.words[0];
+  const item = basicWordByNo(word);
+  let tools = "";
+  if (m.id === "circle-search") {
+    tools = `<h2>Big picture cards — circle one on your phone</h2>
+      <div class="grid" style="grid-template-columns:1fr 1fr">
+        ${m.words.map(w => { const it = basicWordByNo(w); return `
+          <button type="button" class="tile galaxyword" data-word="${esc(w)}" style="min-height:150px">
+            ${artIcon(it, "bigicon")}<span style="display:block;font-weight:800;font-size:1.3rem" lang="nb">${esc(w)}</span>
+            <span class="muted">${esc(it.en)}</span>
+          </button>`; }).join("")}
+      </div>
+      <p class="muted">Tap a card to choose your writing word. Then long-press home/navigation bar and circle the picture.</p>`;
+  } else if (m.id === "interpreter") {
+    tools = `<h2>Phrase cards — copy, say, listen, write</h2>
+      ${(B.interpreterPhrases || []).map((p, i) => `
+        <div class="example">
+          <div class="no">${esc(p.en)}</div>
+          <div lang="nb"><strong>${esc(p.no)}</strong> <span class="muted">(${esc(p.pron)})</span></div>
+          <div class="btnrow">
+            <button class="btn" type="button" data-copy-phrase="${i}">Copy English</button>
+            <button class="btn blue" type="button" data-listen-phrase="${i}">🔊 Listen</button>
+            <button class="btn" type="button" data-write-phrase="${i}">Write this one</button>
+          </div>
+        </div>`).join("")}`;
+  } else if (m.id === "note-assist") {
+    const todays = seededPick(basicPoolItems(), "words-" + today(), 3);
+    tools = `<h2>Today's basic words</h2>
+      ${todays.map(it => `<p><strong lang="nb">${esc(it.no)}</strong> (${esc(it.pron)}) — ${esc(it.en)}</p>`).join("")}
+      <div class="btnrow">
+        <button class="btn primary" id="copyWordsBtn" type="button">Copy today's basic words</button>
+        <button class="btn" id="downloadTxtBtn" type="button">Download notes (.txt)</button>
+        <button class="btn" id="downloadMdBtn" type="button">Download notes (.md)</button>
+        <button class="btn blue" id="downloadPngBtn" type="button">Download handwriting PNG</button>
+      </div>
+      <p class="muted">Write a word below first, then download your handwriting picture if you like.</p>`;
+  } else if (m.id === "sketch-image") {
+    tools = `<h2>Draw: <span lang="nb">${esc(word)}</span> (${esc(item.en)})</h2>
+      <p>Draw it big and simple with your S Pen. Then download and use Sketch to Image / Drawing Assist.</p>
+      <div id="sketchSlot"></div>
+      <div class="btnrow"><button class="btn primary" id="downloadSketchBtn" type="button">Download my drawing (PNG)</button></div>
+      <div class="btnrow">${m.words.map(w => `<button class="btn galaxyword" type="button" data-word="${esc(w)}">${esc(w)}</button>`).join("")}</div>`;
+  } else if (m.id === "writing-assist") {
+    tools = `<h2>Copy a basic sentence</h2>
+      ${B.copySentences.slice(0, 4).map((s, i) => `
+        <div class="example"><div class="no" lang="nb">${esc(s.no)}</div>
+        <div class="muted">${esc(s.en)}</div>
+        <div class="btnrow"><button class="btn" type="button" data-copy-sentence="${i}">Copy sentence</button>
+        <button class="btn" type="button" data-write-sentence="${i}">Write this one</button></div></div>`).join("")}`;
+  } else if (m.id === "speak-transcript") {
+    tools = `<h2>Record your voice</h2>
+      <p>Say: <strong lang="nb">${esc(word)}</strong> (${esc(item.pron)}). No score — just listen.</p>
+      <div class="btnrow">
+        <button class="btn primary" id="recordBtn" type="button">● Record</button>
+        <button class="btn" id="stopRecordBtn" type="button" disabled>■ Stop</button>
+        <button class="btn blue" id="listenPhraseBtn" type="button">🔊 Listen first</button>
+      </div>
+      <p class="feedback" id="recordFb" aria-live="polite"></p>
+      <div id="audioSlot"></div>
+      <p class="muted" id="recognitionNote"></p>`;
+  } else if (m.id === "photo-hunt") {
+    tools = `<h2>Your photo + Norwegian word</h2>
+      <p>Take a photo of a real thing, then write its Norwegian name over it.</p>
+      <div class="btnrow">
+        <label class="btn primary" for="photoInput">📷 Take / pick photo</label>
+        <input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
+        ${m.words.map(w => `<button class="btn galaxyword" type="button" data-word="${esc(w)}">${esc(w)}</button>`).join("")}
+      </div>
+      <div class="photostage" id="photoStage">
+        <p class="muted" id="photoHint">Your photo will show here. Then write over it with your S Pen.</p>
+        <canvas id="photoCanvas" aria-label="Write over your photo with your S Pen"></canvas>
+      </div>
+      <div class="btnrow">
+        <button class="btn" id="photoClearBtn" type="button">Clear writing</button>
+        <button class="btn blue" id="photoSaveBtn" type="button">Save picture (PNG)</button>
+      </div>`;
+  } else if (m.id === "now-brief") {
+    tools = `<div class="example"><div class="no">Your morning routine</div>
+      <div class="muted">Now Brief → open this app → Today's Basic Writing (5 minutes) → one Galaxy AI mission if you feel like it.</div></div>
+      <div class="btnrow"><button class="btn primary" id="todayWriteBtn2" type="button">Do Today's Basic Writing</button></div>`;
+  }
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Galaxy AI missions</button>
+    <section class="card galaxycard">
+      <p class="pill">${esc(m.feature)}</p>
+      <h1>${esc(m.title)}</h1>
+      <p class="meaning">${esc(m.sub)}</p>
+      ${artMascot("fox", "happy", "dashmascot")}
+      <ol class="missionsteps">
+        ${m.steps.map(s => `<li>${esc(s)}</li>`).join("")}
+      </ol>
+      <p class="muted">Check Norwegian is downloaded in Settings &gt; Galaxy AI if a feature cannot find it.
+      Some features use cloud processing — look for “process data only on device” in Galaxy AI settings.</p>
+    </section>
+    <section class="card">
+      ${tools}
+      <div id="galaxyWrite">${galaxyWriteBlock(word)}</div>
+      <div class="btnrow">
+        <button class="btn blue" id="galaxyListenBtn" type="button">🔊 Listen to the word</button>
+        <button class="btn good" id="galaxyDoneBtn" type="button">✓ I did it — mark done</button>
+      </div>
+      <p class="muted">Honest mark: the app cannot detect Galaxy AI use. You mark it done yourself.
+      ${state.galaxyDone[m.id] === today() ? "Already done today — practice again, no extra XP." : "+10 XP first time today."}</p>
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("galaxy"));
+  let writeWord = word;
+  let writePad = makeCanvas("", { expected: writeWord });
+  document.getElementById("galaxyCanvas").appendChild(writePad.el);
+  const setWriteWord = (w) => {
+    writeWord = w;
+    const block = document.getElementById("galaxyWrite");
+    block.innerHTML = galaxyWriteBlock(w);
+    writePad = makeCanvas("", { expected: w });
+    document.getElementById("galaxyCanvas").appendChild(writePad.el);
+  };
+  $app.querySelectorAll(".galaxyword").forEach(b => b.addEventListener("click", () => setWriteWord(b.dataset.word)));
+  document.getElementById("galaxyListenBtn").addEventListener("click", () => {
+    const it = basicWordByNo(writeWord);
+    speak(writeWord, it.pron);
+  });
+  document.getElementById("galaxyDoneBtn").addEventListener("click", () => {
+    const firstToday = state.galaxyDone[m.id] !== today();
+    state.galaxyDone[m.id] = today();
+    markWord(writeWord, "known");
+    markStudyDay(); saveState();
+    if (firstToday) addXP(10, m.title);
+    toast(firstToday ? "Mission done. Bra!" : "Mission done again. Good practice!");
+    go("galaxy");
+  });
+
+  if (m.id === "interpreter") {
+    $app.querySelectorAll("[data-copy-phrase]").forEach(b => b.addEventListener("click", () => {
+      copyText(B.interpreterPhrases[Number(b.dataset.copyPhrase)].en, "English copied. Paste or say it in Interpreter.");
+    }));
+    $app.querySelectorAll("[data-listen-phrase]").forEach(b => b.addEventListener("click", () => {
+      const p = B.interpreterPhrases[Number(b.dataset.listenPhrase)];
+      speak(p.no, p.pron);
+    }));
+    $app.querySelectorAll("[data-write-phrase]").forEach(b => b.addEventListener("click", () => {
+      setWriteWord(B.interpreterPhrases[Number(b.dataset.writePhrase)].no);
+    }));
+  }
+  if (m.id === "note-assist") {
+    const todays = seededPick(basicPoolItems(), "words-" + today(), 3);
+    const plain = "My basic Norwegian words — " + today() + "\n\n" +
+      todays.map(it => `${it.no} (${it.pron}) = ${it.en}\n${it.example} (${it.exampleEn})`).join("\n\n") +
+      "\n\nHei, jeg heter Sunil. Jeg bor i Jessheim. Jeg lærer norsk.";
+    const md = "# My basic Norwegian words — " + today() + "\n\n" +
+      todays.map(it => `- **${it.no}** (${it.pron}) = ${it.en}\n  - ${it.example} (${it.exampleEn})`).join("\n") +
+      "\n\nHei, jeg heter Sunil. Jeg bor i Jessheim. Jeg lærer norsk.\n";
+    document.getElementById("copyWordsBtn").addEventListener("click", () =>
+      copyText(plain, "Today's basic words copied. Paste them in Samsung Notes."));
+    document.getElementById("downloadTxtBtn").addEventListener("click", () =>
+      downloadText("basic-norwegian-" + today() + ".txt", plain));
+    document.getElementById("downloadMdBtn").addEventListener("click", () =>
+      downloadText("basic-norwegian-" + today() + ".md", md, "text/markdown;charset=utf-8"));
+    document.getElementById("downloadPngBtn").addEventListener("click", () => writePad.downloadPNG());
+  }
+  if (m.id === "sketch-image") {
+    const sketchPad = makeCanvas("", { free: true });
+    document.getElementById("sketchSlot").appendChild(sketchPad.el);
+    document.getElementById("downloadSketchBtn").addEventListener("click", () => sketchPad.downloadPNG());
+  }
+  if (m.id === "writing-assist") {
+    $app.querySelectorAll("[data-copy-sentence]").forEach(b => b.addEventListener("click", () => {
+      copyText(B.copySentences[Number(b.dataset.copySentence)].no, "Sentence copied. Check it with Writing Assist.");
+    }));
+    $app.querySelectorAll("[data-write-sentence]").forEach(b => b.addEventListener("click", () => {
+      setWriteWord(B.copySentences[Number(b.dataset.writeSentence)].no);
+    }));
+  }
+  if (m.id === "speak-transcript") {
+    const fb = document.getElementById("recordFb");
+    const note = document.getElementById("recognitionNote");
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    note.textContent = SR
+      ? "Your browser offers speech recognition. It may try Norwegian (nb-NO) when you record — honest try only, no pronunciation score."
+      : "Browser speech recognition is not available here. Use Samsung Voice Recorder Transcript Assist if you want text.";
+    let recorder = null, chunks = [], recognition = null;
+    document.getElementById("listenPhraseBtn").addEventListener("click", () => speak(word, item.pron));
+    document.getElementById("recordBtn").addEventListener("click", async () => {
+      if (!navigator.mediaDevices || !window.MediaRecorder) {
+        fb.textContent = "Recording is not available in this browser. Use Samsung Voice Recorder instead.";
+        fb.className = "feedback bad";
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        chunks = [];
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+        recorder.onstop = () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+          const url = URL.createObjectURL(blob);
+          document.getElementById("audioSlot").innerHTML =
+            `<audio controls src="${url}" style="width:100%;margin-top:1rem"></audio>
+             <p class="muted">Listen to yourself. Try again slow. No score.</p>`;
+          document.getElementById("recordBtn").disabled = false;
+          document.getElementById("stopRecordBtn").disabled = true;
+        };
+        recorder.start();
+        fb.textContent = "Recording… say: " + word;
+        fb.className = "feedback ok";
+        document.getElementById("recordBtn").disabled = true;
+        document.getElementById("stopRecordBtn").disabled = false;
+        if (SR) {
+          try {
+            recognition = new SR();
+            recognition.lang = "nb-NO";
+            recognition.interimResults = false;
+            recognition.onresult = e => {
+              const text = e.results[0][0].transcript;
+              note.textContent = "Browser heard (nb-NO try): “" + text + "”. Compare with: " + word;
+            };
+            recognition.onerror = () => {
+              note.textContent = "Browser speech recognition did not work here. No problem — just listen to your recording.";
+            };
+            recognition.start();
+          } catch (e) { /* honest fallback already shown */ }
+        }
+      } catch (e) {
+        fb.textContent = "Microphone permission was not given. You can still listen, write, or use Samsung Voice Recorder.";
+        fb.className = "feedback bad";
+      }
+    });
+    document.getElementById("stopRecordBtn").addEventListener("click", () => {
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+      if (recognition) { try { recognition.stop(); } catch (e) {} }
+    });
+  }
+  if (m.id === "photo-hunt") {
+    const stage = document.getElementById("photoStage");
+    const canvas = document.getElementById("photoCanvas");
+    const ctx = canvas.getContext("2d");
+    let img = null, strokes = [], current = null, drawing = false;
+    function sizePhotoCanvas() {
+      const w = stage.clientWidth || 640;
+      const h = img ? Math.round(w * img.naturalHeight / img.naturalWidth) : 360;
+      canvas.width = w; canvas.height = Math.min(h, 720);
+      canvas.style.width = "100%"; canvas.style.height = canvas.height + "px";
+      redrawPhoto();
+    }
+    function redrawPhoto() {
+      ctx.fillStyle = "#eef2f9";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (img) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.strokeStyle = "#d81e42";
+      for (const stroke of strokes.concat(current ? [current] : [])) {
+        if (stroke.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(stroke[0].x, stroke[0].y);
+        for (const p of stroke.slice(1)) ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+    }
+    sizePhotoCanvas();
+    document.getElementById("photoInput").addEventListener("change", e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      img = new Image();
+      img.onload = () => {
+        document.getElementById("photoHint").textContent =
+          "Now write the Norwegian word over your photo with your S Pen.";
+        strokes = []; current = null;
+        sizePhotoCanvas();
+      };
+      img.src = url;
+    });
+    function photoPoint(e) {
+      const r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * canvas.width / r.width,
+               y: (e.clientY - r.top) * canvas.height / r.height };
+    }
+    canvas.addEventListener("pointerdown", e => {
+      if (e.pointerType === "touch" && !fingerWrite) return;
+      e.preventDefault();
+      drawing = true; current = [photoPoint(e)];
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    canvas.addEventListener("pointermove", e => {
+      if (!drawing) return;
+      e.preventDefault();
+      current.push(photoPoint(e));
+      redrawPhoto();
+    });
+    const endPhoto = () => {
+      if (!drawing) return;
+      drawing = false;
+      if (current && current.length > 1) strokes.push(current);
+      current = null;
+      redrawPhoto();
+    };
+    canvas.addEventListener("pointerup", endPhoto);
+    canvas.addEventListener("pointercancel", endPhoto);
+    document.getElementById("photoClearBtn").addEventListener("click", () => {
+      strokes = []; current = null; redrawPhoto();
+    });
+    document.getElementById("photoSaveBtn").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = "photo-word-" + writeWord + ".png";
+      document.body.appendChild(a); a.click(); a.remove();
+      toast("Picture saved. Try Photo Assist in Gallery if you like.");
+    });
+  }
+  if (m.id === "now-brief") {
+    const b = document.getElementById("todayWriteBtn2");
+    if (b) b.addEventListener("click", () => go("todaywriting"));
+  }
+  window.scrollTo({ top: 0 });
+}
+
 /* ---------- Theme + init ---------- */
 function applyTheme() {
   const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -1274,4 +2728,5 @@ document.getElementById("themeBtn").addEventListener("click", () => {
   applyTheme();
 });
 applyTheme();
+updateNavMode();
 go("home");
