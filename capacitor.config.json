@@ -1,0 +1,12 @@
+{
+  "appId": "com.example.spennorwegian",
+  "appName": "S Pen Norwegian",
+  "webDir": ".",
+  "backgroundColor": "#fdf6ec",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -9,3 +9,19 @@ Thumbs.db
 # Logs / temp
 *.log
 tmp/
+
+# Android / Capacitor build output (local APK phase)
+node_modules/
+android/
+ios/
+dist/
+*.apk
+*.aab
+
+# Signing secrets — NEVER commit or share these
+*.keystore
+*.jks
+key.properties
+keystore.properties
+.env
+.env.*

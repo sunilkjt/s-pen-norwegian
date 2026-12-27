@@ -200,9 +200,9 @@ function renderGames() {
     ["match", "Picture Match", "Tap a picture, then tap its Norwegian word. 6 pairs."],
     ["listen", "Listen & Pick", "Hear the word, pick the right picture. 6 rounds."],
     ["sentence", "Build the Sentence", "Tap the word cards in the right order. 5 rounds."],
-    ["circle", "Circle the Word", "Draw a loop around the right word with your S Pen. 5 rounds."],
+    ["circle", "Circle the Word", "Draw a loop around the right word. 5 rounds."],
     ["connect", "Connect the Pairs", "Draw a line from each picture to its word. 4 pairs."],
-    ["missing", "Missing Letter", "Write the missing letter with your S Pen. 6 rounds."]
+    ["missing", "Missing Letter", "Write the missing letter. 6 rounds."]
   ];
   var basic = g_isBasic();
   var basicDoneToday = false;
@@ -210,8 +210,8 @@ function renderGames() {
   var html = '<section class="card">' + g_mascot() +
     '<h1 style="margin:.2rem 0">' + (basic ? "Basic Games" : "Games") + '</h1>' +
     '<p class="muted">' + (basic
-      ? "Only very basic A1 words. Circle and connect with your S Pen. Slow is good."
-      : "Short games with your S Pen, mouse or finger. Words come from your lessons. Earn XP as you play.") + "</p>" +
+      ? "Only very basic A1 words. Circle and connect by writing. Slow is good."
+      : "Short games with S Pen, finger or mouse. Words come from your lessons. Earn XP as you play.") + "</p>" +
     '<div class="btnrow">' +
     '<button type="button" class="btn primary" id="gDailyBtn">' +
     (basic ? "✎ Today's Basic Writing" + (basicDoneToday ? " ✓ done today" : "")
@@ -550,7 +550,7 @@ function g_gameCircle() {
     var target = targets[round];
     var options = g_shuffle([target].concat(g_distractors(target, pool, 3)));
     var attempts = 0, done = false;
-    var points = [], drawing = false;
+    var points = [], drawing = false, activePointer = null;
 
     var cards = options.map(function (it) {
       return '<button type="button" class="tile" data-card="' + g_esc(it.no) + '" ' +
@@ -558,7 +558,7 @@ function g_gameCircle() {
         g_esc(it.no) + '">' + g_esc(it.no) + "</button>";
     }).join("");
 
-    g_set(g_head("Circle the Word", "Draw a loop around the right Norwegian word with your S Pen, mouse or finger.",
+    g_set(g_head("Circle the Word", "Draw a loop around the right Norwegian word with S Pen, finger or mouse.",
         "Round " + (round + 1) + " / " + targets.length + " · Score: " + score) +
       '<section class="card"><p class="meaning">Circle the Norwegian word for: ' +
       '<strong>' + g_esc(target.en) + "</strong></p>" +
@@ -673,25 +673,31 @@ function g_gameCircle() {
       return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
     }
     canvas.addEventListener("pointerdown", function (e) {
-      if (done || tapMode) return;
+      if (done || tapMode || drawing) return;
+      if (typeof pointerAllowed === "function" && typeof state !== "undefined" &&
+          !pointerAllowed(e.pointerType, state.inputMode)) {
+        g_toast("No S Pen? Turn on Finger touch on the home screen or a writing toolbar.");
+        return;
+      }
       e.preventDefault();
-      drawing = true; points = [normPoint(e)];
+      if (typeof recordInputTried === "function") recordInputTried(e.pointerType);
+      drawing = true; activePointer = e.pointerId; points = [normPoint(e)];
       try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
       redraw();
     });
     canvas.addEventListener("pointermove", function (e) {
-      if (!drawing) return;
+      if (!drawing || e.pointerId !== activePointer) return;
       e.preventDefault();
       points.push(normPoint(e)); redraw();
     });
     function endDraw(e) {
-      if (!drawing) return;
-      drawing = false;
+      if (!drawing || (e && e.pointerId !== undefined && e.pointerId !== activePointer)) return;
+      drawing = false; activePointer = null;
       if (e && e.clientX !== undefined) points.push(normPoint(e));
       redraw(); evaluateLoop();
     }
     canvas.addEventListener("pointerup", endDraw);
-    canvas.addEventListener("pointercancel", function () { drawing = false; });
+    canvas.addEventListener("pointercancel", function () { drawing = false; activePointer = null; });
 
     Array.prototype.forEach.call($app.querySelectorAll("[data-card]"), function (b) {
       b.addEventListener("click", function (e) {
@@ -840,7 +846,9 @@ function g_gameConnect() {
       if (connected[idx] !== undefined) return;
       e.preventDefault();
       selectLeft(idx);
-      drag = { fromSide: "left", fromIdx: idx, startX: e.clientX, startY: e.clientY, moved: false };
+      drag = { fromSide: "left", fromIdx: idx, startX: e.clientX, startY: e.clientY, moved: false,
+        tapOnly: typeof pointerAllowed === "function" && !pointerAllowed(e.pointerType, state.inputMode) };
+      if (typeof recordInputTried === "function") recordInputTried(e.pointerType);
       try { stage.setPointerCapture(e.pointerId); } catch (err) {}
     } else {
       if (Object.keys(connected).some(function (l) { return connected[l] === idx; })) return;
@@ -850,7 +858,9 @@ function g_gameConnect() {
         var l = selectedLeft; selectLeft(null); attempt(l, idx);
       } else {
         e.preventDefault();
-        drag = { fromSide: "right", fromIdx: idx, startX: e.clientX, startY: e.clientY, moved: false };
+        drag = { fromSide: "right", fromIdx: idx, startX: e.clientX, startY: e.clientY, moved: false,
+          tapOnly: typeof pointerAllowed === "function" && !pointerAllowed(e.pointerType, state.inputMode) };
+        if (typeof recordInputTried === "function") recordInputTried(e.pointerType);
         try { stage.setPointerCapture(e.pointerId); } catch (err) {}
       }
     }
@@ -858,7 +868,7 @@ function g_gameConnect() {
   stage.addEventListener("pointermove", function (e) {
     if (!drag) return;
     if (Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) > 10) drag.moved = true;
-    if (!drag.moved) return;
+    if (!drag.moved || drag.tapOnly) return; // pen mode: touch taps select, palm drags draw nothing
     e.preventDefault();
     var from = anchor(drag.fromSide, drag.fromIdx), to = stagePoint(e);
     /* pathD curves left-to-right; swap endpoints when dragging from a word. */
@@ -869,6 +879,10 @@ function g_gameConnect() {
     if (!drag) return;
     var d = drag; drag = null;
     if (!d.moved) { redraw(); return; } /* plain tap: selection stays for click-click */
+    if (d.tapOnly) {
+      fb("S Pen mode: tap a picture, then tap its word — or turn on Finger touch to drag lines.", false);
+      redraw(); return;
+    }
     var other = d.fromSide === "left" ? "right" : "left";
     var hit = targetAt(e.clientX, e.clientY, other);
     if (hit === null) {
@@ -939,7 +953,7 @@ function g_gameMissing() {
     var masked = words.map(function (w, i) { return i === wi ? g_masked(w, bi) : w; }).join(" ");
     var attempts = 0, done = false;
 
-    g_set(g_head("Missing Letter", "Write the missing letter — or the whole word — with your S Pen. You can also type it.",
+    g_set(g_head("Missing Letter", "Write the missing letter — or the whole word. You can also type it.",
         "Round " + (round + 1) + " / " + targets.length + " · Score: " + score) +
       '<section class="card" style="text-align:center">' + g_icon(target) +
       '<p class="bigword" style="letter-spacing:.08em">' + g_esc(masked) + "</p>" +
@@ -1324,7 +1338,7 @@ function renderFreeDraw() {
   if (!prompts.length) prompts = GAMES_FALLBACK_PROMPTS;
   var order = g_shuffle(prompts), pos = 0, awarded = {};
 
-  g_set(g_head("✎ Free Draw", "Draw the prompt with your S Pen. Use the pad toolbar for colours, eraser, undo and redo.", "") +
+  g_set(g_head("✎ Free Draw", "Draw the prompt with S Pen or finger. Use the pad toolbar for colours, eraser, undo and redo.", "") +
     '<section class="card"><div id="gPrompt" style="text-align:center"></div>' +
     '<div id="gPad"></div>' +
     '<p class="feedback" id="gFb" aria-live="polite"></p>' +
@@ -1414,7 +1428,7 @@ function renderHandFlash() {
   function renderCard() {
     var item = cards[idx], revealed = false, marked = false;
     g_set(g_head("Handwritten Flashcards",
-        "Write the Norwegian word with your S Pen, then flip the card and mark yourself honestly.",
+        "Write the Norwegian word, then flip the card and mark yourself honestly.",
         "Card " + (idx + 1) + " / " + cards.length + " · Known: " + known) +
       '<section class="card" style="text-align:center">' + g_icon(item) +
       '<p class="bigword" style="font-size:clamp(1.8rem,6vw,2.6rem)">' + g_esc(item.en) + "</p>" +

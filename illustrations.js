@@ -499,6 +499,48 @@
     watch: '<path d="M38 6 h24 l4 24 h-32z M34 70 h32 l-4 24 h-24z" fill="#E58A8A"/><circle cx="50" cy="50" r="27" fill="#FFFFFF"/><circle cx="50" cy="50" r="27" fill="none" stroke="#C96A6A" stroke-width="8"/><path d="M50 36 v14 l10 7" fill="none" stroke="#3B4252" stroke-width="7"/>',
     battery: '<rect x="12" y="30" width="68" height="42" rx="12" fill="#FFFFFF"/><path d="M88 42 v18" stroke="#6E7C90" stroke-width="10"/><rect x="20" y="38" width="38" height="26" rx="7" fill="#7FBF7F"/><path d="M66 40 l-10 13 h8 l-6 12 16 -16 h-9 l7 -9z" fill="#F2C14E"/>',
     wifi: '<path d="M12 40 q38 -32 76 0 M24 58 q26 -22 52 0 M36 74 q14 -12 28 0" fill="none" stroke="#4E9BC4" stroke-width="10"/><circle cx="50" cy="88" r="7" fill="#4E9BC4"/>',
+    monkey: '<circle cx="24" cy="46" r="15" fill="#B9835A"/><circle cx="76" cy="46" r="15" fill="#B9835A"/><circle cx="24" cy="46" r="7" fill="#F7CFA9"/><circle cx="76" cy="46" r="7" fill="#F7CFA9"/><ellipse cx="50" cy="54" rx="31" ry="32" fill="#A9744F"/><ellipse cx="50" cy="62" rx="21" ry="19" fill="#F7CFA9"/><circle cx="40" cy="48" r="4.5" fill="#3B4252"/><circle cx="60" cy="48" r="4.5" fill="#3B4252"/><path d="M42 68 q8 7 16 0" fill="none"/><path d="M50 34 q10 -14 24 -10" fill="none" stroke="#8A5A3B" stroke-width="6"/>',
+    tent: '<path d="M50 12 L92 86 h-84z" fill="#7FBF7F"/><path d="M50 12 L50 86 M50 44 L70 86 h-40z" fill="#4E937A"/><path d="M50 12 V4" stroke="#8A5A3B" stroke-width="6"/><path d="M50 4 h20 l-5 7 5 7 h-20z" fill="#E56B6B"/><path d="M6 92 h88" stroke="#5FA86B" stroke-width="7"/>',
+    man: '<circle cx="50" cy="30" r="19" fill="#F7CFA9"/><path d="M31 28 a19 19 0 0 1 38 0 q-8 -12 -19 -12 q-11 0 -19 12z" fill="#3B4252"/><circle cx="43" cy="32" r="3.5" fill="#3B4252"/><circle cx="57" cy="32" r="3.5" fill="#3B4252"/><path d="M43 41 q7 6 14 0" fill="none"/><path d="M28 92 v-22 q0 -16 22 -16 q22 0 22 16 v22z" fill="#4E9BC4"/><path d="M42 56 l8 10 8 -10" fill="none" stroke="#FFFFFF" stroke-width="6"/>',
+    woman: '<circle cx="50" cy="30" r="19" fill="#F7CFA9"/><path d="M28 44 q-4 -30 22 -32 q26 2 22 32 l-8 18 h-28z" fill="#8A4B4B"/><circle cx="50" cy="32" r="15" fill="#F7CFA9"/><circle cx="44" cy="32" r="3.2" fill="#3B4252"/><circle cx="56" cy="32" r="3.2" fill="#3B4252"/><path d="M44 41 q6 5 12 0" fill="none"/><path d="M32 92 l10 -34 h16 l10 34z" fill="#E58AA5"/><circle cx="50" cy="66" r="5" fill="#FFD66E"/>',
+    family: '<circle cx="32" cy="32" r="14" fill="#F7CFA9"/><path d="M18 92 v-18 q0 -14 14 -14 q14 0 14 14 v18z" fill="#4E9BC4"/><circle cx="68" cy="32" r="14" fill="#F7CFA9"/><path d="M54 92 l8 -30 h12 l8 30z" fill="#E58AA5"/><circle cx="50" cy="58" r="11" fill="#F7CFA9"/><path d="M38 92 v-12 q0 -11 12 -11 q12 0 12 11 v12z" fill="#F2C14E"/><path d="M50 14 q-6 -8 -14 -4 q2 9 14 12 q12 -3 14 -12 q-8 -4 -14 4z" fill="#E56B6B"/>',
+    zebra: '<ellipse cx="50" cy="56" rx="32" ry="34" fill="#FFFFFF"/><path d="M30 30 q6 14 2 28 M44 24 q5 16 1 32 M58 24 q-4 16 0 32 M72 32 q-6 14 -2 28" fill="none" stroke="#3B4252" stroke-width="8"/><path d="M38 14 q12 -10 24 0 l-4 14 h-16z" fill="#3B4252"/><ellipse cx="50" cy="76" rx="17" ry="12" fill="#F4B8C6"/><circle cx="43" cy="76" r="3.5" fill="#3B4252"/><circle cx="57" cy="76" r="3.5" fill="#3B4252"/><circle cx="38" cy="50" r="4" fill="#3B4252"/><circle cx="62" cy="50" r="4" fill="#3B4252"/>',
+    number: '<rect x="14" y="18" width="72" height="64" rx="16" fill="#BFE3F2"/><text x="50" y="68" text-anchor="middle" font-family="sans-serif" font-size="42" font-weight="900" fill="#0057b8">123</text>',
+    check: '<circle cx="50" cy="50" r="40" fill="#7FBF7F"/><path d="M30 52 l14 14 28 -32" fill="none" stroke="#FFFFFF" stroke-width="11"/>',
+    cross: '<circle cx="50" cy="50" r="40" fill="#E56B6B"/><path d="M34 34 l32 32 M66 34 L34 66" fill="none" stroke="#FFFFFF" stroke-width="11"/>',
+    'color-blue': '<circle cx="50" cy="54" r="36" fill="#4E9BC4"/><ellipse cx="36" cy="40" rx="10" ry="14" fill="#A8DCEC"/><path d="M50 18 q2 -10 12 -12" fill="none" stroke="#5FA86B" stroke-width="7"/>',
+    'color-red': '<circle cx="50" cy="54" r="36" fill="#E56B6B"/><ellipse cx="36" cy="40" rx="10" ry="14" fill="#F5A3A3"/><path d="M50 18 q2 -10 12 -12" fill="none" stroke="#5FA86B" stroke-width="7"/>',
+    hungry: '<circle cx="50" cy="52" r="38" fill="#FFFFFF"/><circle cx="50" cy="52" r="25" fill="none" stroke="#C9D4DF" stroke-width="6"/><path d="M22 16 v22 M30 16 v22 M22 27 h8 M26 38 v34" fill="none" stroke="#9AA7B8" stroke-width="6"/><path d="M78 16 q-10 12 0 24 v32" fill="none" stroke="#9AA7B8" stroke-width="7"/><path d="M42 48 q8 -8 16 0" fill="none" stroke="#E58A8A" stroke-width="6"/>',
+    towel: '<path d="M24 10 h52 v72 a10 10 0 0 1 -10 10 h-32 a10 10 0 0 1 -10 -10z" fill="#BFE3F2"/><path d="M24 28 h52 M24 72 h52" stroke="#7FC4DC" stroke-width="8"/><path d="M36 44 q7 -7 14 0 q7 7 14 0" fill="none" stroke="#FFFFFF" stroke-width="6"/><circle cx="82" cy="22" r="6" fill="#FFFFFF"/><circle cx="88" cy="38" r="5" fill="#FFFFFF"/>',
+    big: '<circle cx="50" cy="50" r="17" fill="#F2C14E"/><path d="M50 8 v18 M50 74 v18 M8 50 h18 M74 50 h18 M20 20 l13 13 M67 67 l13 13 M80 20 L67 33 M33 67 L20 80" stroke="#E58A8A" stroke-width="9"/>',
+    small: '<circle cx="50" cy="50" r="12" fill="#7FB3D5"/><path d="M50 14 v14 M43 22 l7 8 7 -8 M50 86 V72 M43 78 l7 -8 7 8 M14 50 h14 M22 43 l8 7 -8 7 M86 50 H72 M78 43 l-8 7 8 7" fill="none" stroke="#4E86BC" stroke-width="7"/>',
+    'color-green': '<circle cx="50" cy="54" r="36" fill="#5FA86B"/><ellipse cx="36" cy="40" rx="10" ry="14" fill="#BFE8C8"/><path d="M50 18 q2 -10 12 -12" fill="none" stroke="#3E7C4F" stroke-width="7"/>',
+    'color-yellow': '<circle cx="50" cy="54" r="36" fill="#F2C14E"/><ellipse cx="36" cy="40" rx="10" ry="14" fill="#FFE3A3"/><path d="M50 18 q2 -10 12 -12" fill="none" stroke="#5FA86B" stroke-width="7"/>',
+    'color-black': '<circle cx="50" cy="54" r="36" fill="#3B4252"/><ellipse cx="36" cy="40" rx="10" ry="14" fill="#6E7C90"/><path d="M50 18 q2 -10 12 -12" fill="none" stroke="#5FA86B" stroke-width="7"/>',
+    'color-white': '<circle cx="50" cy="54" r="36" fill="#FFFFFF"/><ellipse cx="36" cy="40" rx="10" ry="14" fill="#EAF4FB"/><path d="M50 18 q2 -10 12 -12" fill="none" stroke="#5FA86B" stroke-width="7"/>',
+    help: '<circle cx="50" cy="50" r="38" fill="#FFE3A3"/><path d="M38 36 q2 -14 14 -12 q12 2 10 14 q-2 10 -12 12 v8" fill="none" stroke="#B97A1E" stroke-width="9"/><circle cx="50" cy="72" r="6" fill="#B97A1E"/>',
+    boss: '<circle cx="50" cy="32" r="18" fill="#F7CFA9"/><path d="M30 26 q20 -18 40 0 l-4 -14 h-32z" fill="#4E9BC4"/><circle cx="43" cy="32" r="3.2" fill="#3B4252"/><circle cx="57" cy="32" r="3.2" fill="#3B4252"/><path d="M43 42 q7 5 14 0" fill="none"/><path d="M24 92 v-16 q0 -18 26 -18 q26 0 26 18 v16z" fill="#7FB3D5"/><path d="M50 58 l-7 10 7 22 7 -22z" fill="#E56B6B"/><circle cx="78" cy="24" r="11" fill="#FFD66E"/><path d="M78 18 v6 l5 4" fill="none" stroke="#B97A1E" stroke-width="4"/>',
+    tired: '<circle cx="50" cy="52" r="36" fill="#F7CFA9"/><path d="M30 48 q6 6 12 0 M58 48 q6 6 12 0" fill="none" stroke="#3B4252" stroke-width="5"/><path d="M42 70 q8 -6 16 0" fill="none" stroke="#3B4252" stroke-width="5"/><path d="M72 18 h14 l-14 12 h14" fill="none" stroke="#4E9BC4" stroke-width="6"/>',
+    cold: '<path d="M50 12 v76 M22 28 l56 44 M78 28 L22 72" stroke="#7FC4DC" stroke-width="8"/><path d="M50 12 l-10 12 M50 12 l10 12 M50 88 l-10 -12 M50 88 l10 -12" fill="none" stroke="#4E9BC4" stroke-width="6"/><circle cx="50" cy="50" r="9" fill="#BFE3F2"/>',
+    warm: '<circle cx="50" cy="50" r="24" fill="#FFD66E"/><path d="M50 8 v14 M50 78 v14 M8 50 h14 M78 50 h14 M20 20 l10 10 M70 70 l10 10 M80 20 L70 30 M30 70 L20 80" stroke="#F2A541" stroke-width="8"/><circle cx="42" cy="46" r="3.5" fill="#3B4252"/><circle cx="58" cy="46" r="3.5" fill="#3B4252"/><path d="M41 58 q9 7 18 0" fill="none"/>',
+    belly: '<path d="M32 8 h36 l6 22 q14 10 12 30 q-2 26 -36 26 q-34 0 -36 -26 q-2 -20 12 -30z" fill="#7FB3D5"/><ellipse cx="50" cy="60" rx="20" ry="17" fill="#F7CFA9"/><circle cx="50" cy="62" r="3" fill="#C98A5E"/><path d="M26 30 h48" stroke="#4E86BC" stroke-width="6"/>',
+    healthy: '<circle cx="50" cy="46" r="32" fill="#F7CFA9"/><circle cx="39" cy="42" r="4" fill="#3B4252"/><circle cx="61" cy="42" r="4" fill="#3B4252"/><path d="M38 56 q12 12 24 0" fill="none" stroke="#3B4252" stroke-width="5"/><path d="M50 92 q-20 -14 -14 -26 q4 -8 14 -2 q10 -6 14 2 q6 12 -14 26z" fill="#5FA86B"/>',
+    'arrow-left': '<path d="M82 38 h-44 v-20 l-34 32 l34 32 v-20 h44z" fill="#4E9BC4"/><path d="M14 92 h72" stroke="#B9C9D9" stroke-width="6" stroke-dasharray="10 10"/>',
+    'arrow-right': '<path d="M18 38 h44 v-20 l34 32 l-34 32 v-20 h-44z" fill="#4E9BC4"/><path d="M14 92 h72" stroke="#B9C9D9" stroke-width="6" stroke-dasharray="10 10"/>',
+    'arrow-straight': '<path d="M38 92 v-48 h-20 l32 -36 l32 36 h-20 v48z" fill="#5FA86B"/><path d="M14 92 h72" stroke="#B9C9D9" stroke-width="6" stroke-dasharray="10 10"/>',
+    back: '<circle cx="50" cy="18" r="12" fill="#F7CFA9"/><path d="M28 92 v-34 q0 -22 22 -22 q22 0 22 22 v34z" fill="#7FB3D5"/><circle cx="50" cy="46" r="3.5" fill="#3B4252"/><circle cx="50" cy="60" r="3.5" fill="#3B4252"/><circle cx="50" cy="74" r="3.5" fill="#3B4252"/><path d="M28 52 q-16 6 -14 24 M72 52 q16 6 14 24" fill="none" stroke="#F7CFA9" stroke-width="10"/>',
+    hotel: '<rect x="24" y="14" width="52" height="78" rx="6" fill="#F6E3B8"/><path d="M18 16 h64 l-8 -10 h-48z" fill="#D95D5D"/><rect x="34" y="28" width="12" height="12" fill="#BFE3F2"/><rect x="54" y="28" width="12" height="12" fill="#BFE3F2"/><rect x="34" y="48" width="12" height="12" fill="#BFE3F2"/><rect x="54" y="48" width="12" height="12" fill="#BFE3F2"/><path d="M42 92 v-20 h16 v20z" fill="#B07B4F"/><text x="50" y="24" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">H</text>',
+    suitcase: '<rect x="14" y="34" width="72" height="52" rx="10" fill="#E58A8A"/><path d="M36 34 v-8 a14 10 0 0 1 28 0 v8" fill="none" stroke="#8A5A3B" stroke-width="7"/><path d="M14 56 h72 M32 34 v52 M68 34 v52" stroke="#C96A6A" stroke-width="6"/><circle cx="50" cy="70" r="8" fill="#FFF3C9"/><path d="M46 70 l3 3 l6 -6" fill="none" stroke="#5FA86B" stroke-width="4"/>',
+    cough: '<circle cx="42" cy="48" r="30" fill="#F7CFA9"/><circle cx="32" cy="42" r="4" fill="#3B4252"/><circle cx="52" cy="42" r="4" fill="#3B4252"/><ellipse cx="42" cy="62" rx="8" ry="10" fill="#8A4B4B"/><path d="M76 52 q10 -4 14 4 M78 66 q10 0 14 8 M74 38 q8 -8 16 -6" fill="none" stroke="#7FC4DC" stroke-width="6"/><path d="M18 92 q24 -14 48 0" fill="none" stroke="#7FB3D5" stroke-width="10"/>',
+    broken: '<path d="M14 34 a40 40 0 0 1 34 -16 l-6 18 l14 8 l-12 10 l16 6 a40 40 0 0 1 -46 14z" fill="#FFFFFF"/><path d="M58 22 a40 40 0 0 1 28 22 l-18 2 l8 14 l-16 4 a40 40 0 0 1 -14 -28 l16 -4z" fill="#E3F2F8"/><path d="M48 18 l-6 18 l14 8 l-12 10 l16 6" fill="none" stroke="#D95D5D" stroke-width="5"/>',
+    wrench: '<path d="M64 10 a20 20 0 1 0 16 30 l-42 42 a12 12 0 1 1 -17 -17 l42 -42 a20 20 0 0 0 26 -20 l-16 16 l-14 -4 l-4 -14z" fill="#B9C9D9"/><path d="M78 62 l4 10 l10 2 l-8 7 l2 11 l-10 -6 l-10 6 l2 -11 l-8 -7 l10 -2z" fill="#FFD66E"/>',
+    neighbourhood: '<path d="M6 52 l18 -16 l18 16 v34 h-36z" fill="#F6E3B8"/><path d="M2 54 l22 -20 l22 20" fill="none" stroke="#D95D5D" stroke-width="8"/><path d="M40 58 l18 -16 l18 16 v28 h-36z" fill="#DCEEFF"/><path d="M36 60 l22 -20 l22 20" fill="none" stroke="#4E9BC4" stroke-width="8"/><path d="M72 52 l14 -12 l14 12 v34 h-28z" fill="#F4B8C6"/><rect x="18" y="64" width="12" height="22" fill="#B07B4F"/><rect x="52" y="66" width="12" height="20" fill="#B07B4F"/><circle cx="86" cy="66" r="7" fill="#FFFFFF"/>',
+    warning: '<path d="M50 10 L94 86 a6 6 0 0 1 -6 10 h-76 a6 6 0 0 1 -6 -10z" fill="#FFD66E"/><path d="M50 36 v28" stroke="#3B4252" stroke-width="9"/><circle cx="50" cy="78" r="6" fill="#3B4252"/>',
+    shield: '<path d="M50 6 l34 12 v30 q0 34 -34 46 q-34 -12 -34 -46 v-30z" fill="#5FA86B"/><path d="M50 16 l24 8 v24 q0 26 -24 36 q-24 -10 -24 -36 v-24z" fill="#A9D6A5"/><path d="M34 50 l12 12 l22 -24" fill="none" stroke="#FFFFFF" stroke-width="9"/>',
+    'thumbs-up': '<path d="M18 44 h16 v44 h-16z" fill="#4E9BC4"/><path d="M34 88 v-40 q14 -4 20 -22 q2 -12 12 -12 q10 2 8 16 l-4 14 h18 a8 8 0 0 1 8 10 l-6 28 a10 10 0 0 1 -10 8z" fill="#F7CFA9"/>',
+    'thumbs-down': '<path d="M18 12 h16 v44 h-16z" fill="#D95D5D"/><path d="M34 12 v40 q14 4 20 22 q2 12 12 12 q10 -2 8 -16 l-4 -14 h18 a8 8 0 0 0 8 -10 l-6 -28 a10 10 0 0 0 -10 -8z" fill="#F7CFA9"/>',
+    laugh: '<circle cx="50" cy="50" r="40" fill="#FFD66E"/><path d="M26 42 q8 -9 16 0 M58 42 q8 -9 16 0" fill="none" stroke="#3B4252" stroke-width="6"/><path d="M28 58 q22 26 44 0 q-4 24 -22 24 q-18 0 -22 -24z" fill="#8A4B4B"/><path d="M38 72 q12 8 24 0 q-4 10 -12 10 q-8 0 -12 -10z" fill="#E58A8A"/>',
+    clipboard: '<rect x="22" y="12" width="56" height="80" rx="8" fill="#FFFFFF"/><rect x="36" y="4" width="28" height="16" rx="7" fill="#B07B4F"/><path d="M34 38 h32 M34 54 h32 M34 70 h20" stroke="#B9C9D9" stroke-width="7"/><path d="M60 78 l6 6 l12 -14" fill="none" stroke="#5FA86B" stroke-width="7"/>',
     message: '<path d="M14 14 h72 a8 8 0 0 1 8 8 v42 a8 8 0 0 1 -8 8 h-44 l-22 20 v-20 h-6 a8 8 0 0 1 -8 -8 v-42 a8 8 0 0 1 8 -8z" fill="#BFE3F2" transform="translate(-4 0)"/><circle cx="30" cy="44" r="6" fill="#4E9BC4"/><circle cx="50" cy="44" r="6" fill="#4E9BC4"/><circle cx="70" cy="44" r="6" fill="#4E9BC4"/>'
   };
   var ICON_KEYS = Object.keys(ICONS);
@@ -515,7 +557,7 @@
   var MAP_SRC =
     'apple:eple,eplet,epler,apple,apples,pære,pear,jordbær,strawberry,tomat,tomato;' +
     'bread:brød,brødet,bread,loaf,rundstykke,mat,food,frokost,breakfast,lunsj,lunch,smørbrød,sandwich;' +
-    'coffee:kaffe,kaffen,coffee,pause,break,kafé,cafe,kaffekopp;' +
+    'coffee:kaffe,kaffen,coffee,pause,break,kafé,kafe,kaf,cafe,kaffekopp;' +
     'milk:melk,melken,milk,fløte,cream,yoghurt,yogurt;' +
     'water:vann,vannet,water,tørst,thirsty;' +
     'rice:ris,risen,rice,pasta;' +
@@ -567,14 +609,14 @@
     'plane:fly,flyet,plane,flyplass,airport,flyplassen,reise,travel,reiseplan;' +
     'bicycle:sykkel,sykkelen,bicycle,bike,sykle;' +
     'boat:båt,båten,boat,ferge,ferry,fergen,skip,ship;' +
-    'sun:sol,solen,sun,solskinn,sunny,morgen,morning,dag,day,varm,warm,vær,weather,godmorgen;' +
+    'sun:sol,solen,sun,solskinn,sunny,morgen,morning,dag,day,vær,weather,godmorgen,fri,off;' +
     'rain:regn,regnet,rain,regner,raining,paraplyvær;' +
-    'snow:snø,snøen,snow,snør,snowing,kald,cold,vinter,winter,is,ice;' +
+    'snow:snø,snøen,snow,snør,snowing,vinter,winter,is,ice;' +
     'cloud:sky,skyen,skyer,cloud,clouds,overskyet,cloudy;' +
     'wind:vind,vinden,wind,blåser,windy,storm;' +
     'moon:måne,månen,moon,natt,night,kveld,evening,godnatt;' +
     'star:stjerne,stjernen,star,stars;' +
-    'heart:hjerte,hjertet,heart,takk,thanks,venn,vennen,friend,kjærlighet,love,glad,happy,elsker;' +
+    'heart:hjerte,hjertet,heart,takk,thanks,venn,vennen,friend,kjærlighet,love,glad,happy,elsker,kjære,dear;' +
     'plate:tallerken,tallerkenen,plate,restaurant,oppvask,dishes,dish;' +
     'glass:glass,glasset,øl,beer,vin,wine,drikke,drink;' +
     'cup:kopp,koppen,cup;' +
@@ -597,9 +639,9 @@
     'passport:pass,passet,passport,visum,visa;' +
     'contract:kontrakt,kontrakten,contract,avtale,agreement,signere,sign,skjema,form;' +
     'letter:brev,brevet,letter,post,mail,epost,email,kvittering,receipt,papir,paper;' +
-    'map:kart,kartet,map,vei,veien,road,land,country,norge,norway,oslo;' +
+    'map:kart,kartet,map,vei,veien,road,land,country,norge,norway,oslo,jessheim;' +
     'mountain:fjell,fjellet,mountain,fjellene;' +
-    'tree:tre,treet,tree,skog,skogen,forest;' +
+    'tree:tre,treet,tree,skog,skogen,forest,park,parken;' +
     'flower:blomst,blomsten,flower,hage,hagen,garden;' +
     'sea:hav,havet,sea,fjord,fjorden,strand,stranden,beach;' +
     'bridge:bro,broen,bru,bridge;' +
@@ -623,7 +665,72 @@
     'watch:armbåndsur,klokkeur,watch;' +
     'battery:batteri,batteriet,battery,lade,charge,strøm,power;' +
     'wifi:wifi,trådløs;' +
-    'message:melding,meldingen,message,snakke,speak,språk,language,svar,answer,spørsmål,question,sms';
+    'message:melding,meldingen,message,snakke,speak,språk,language,svar,answer,spørsmål,question,sms;' +
+    'monkey:ape,apen,monkey;' +
+    'tent:camping,telt,teltet,tent;' +
+    'man:mann,mannen,man,gutt,gutten,boy,far,faren,father,jeg;' +
+    'woman:kvinne,kvinnen,woman,jente,jenta,girl,mor,moren,mother,du;' +
+    'family:familie,familien,family,barna,children;' +
+    'zebra:zebra,zebraen;' +
+    'number:null,zero,one,two,elleve,eleven,tolv,twelve,tretten,thirteen,fjorten,fourteen,femten,fifteen,seksten,sixteen,sytten,seventeen,atten,eighteen,nitten,nineteen,tjue,twenty,ti,ten,seks,six,sju,seven,åtte,eight,ni,nine,tre,three,fire,four,fem,five;' +
+    'check:ja,yes,ferdig,finished,done,god,good,riktig,correct,bra,fine;' +
+    'cross:nei,no,feil,wrong;' +
+    'color-blue:blå,blue;' +
+    'color-red:rød,red;' +
+    'color-green:grønn,grønt,green;' +
+    'color-yellow:gul,gult,yellow;' +
+    'color-black:svart,black;' +
+    'color-white:hvit,hvitt,white;' +
+    'help:hjelp,hjelpe,hjelpen,help;' +
+    'boss:sjef,sjefen,boss,leder,leader;' +
+    'tired:trøtt,tired;' +
+    'cold:kaldt,kald,cold;' +
+    'warm:varmt,varm,warm;' +
+    'hungry:sulten,hungry;' +
+    'towel:tørke,dry,håndkle,towel;' +
+    'big:stor,stort,big;' +
+    'small:liten,lite,small;' +
+    'house:bor,live,lives;' +
+    'machine:oppvasker;' +
+    'hand:ha,goodbye,møte,meet,hyggelig,nice;' +
+    'money:kontanter,cash,koster,costs;' +
+    'clock:kvart,quarter,forsinket,delayed,tidlig,early,sent,late;' +
+    'belly:mage,magen,belly,stomach;' +
+    'healthy:frisk,healthy,well;' +
+    'message:quiz,vil,want;' +
+    'arrow-left:venstre,left;' +
+    'arrow-right:høyre,right;' +
+    'arrow-straight:fram,ahead,straight;' +
+    'map:sentrum,centre,center;' +
+    'back:rygg,ryggen;' +
+    'hotel:hotell,hotellet,hotel;' +
+    'suitcase:bagasje,bagasjen,luggage,baggage;' +
+    'cough:hoste,hosten,cough;' +
+    'pharmacy:resept,resepten,prescription;' +
+    'bed:hvile,rest;' +
+    'broken:ødelagt,broken;' +
+    'wrench:reparere,repair,fix;' +
+    'warm:varme,heating;' +
+    'neighbourhood:nabolag,nabolaget,neighbourhood,neighborhood;' +
+    'money:skatt,skatten;' +
+    'letter:regning,regningen,bill,invoice;' +
+    'bank:skatteetaten;' +
+    'warning:fare,faren,danger;' +
+    'shield:trygg,trygt,safe;' +
+    'thumbs-up:liker,like,likes;' +
+    'thumbs-down:misliker,dislike;' +
+    'laugh:morsom,morsomt,fun,funny;' +
+    'mouth:spiste,ate;' +
+    'glass:drakk,drank;' +
+    'foot:gikk,walked;' +
+    'eye:så,saw;' +
+    'clipboard:plan,planen,forslag,forslaget,planlegger,suggestion,proposal;' +
+    'star:viktig,viktige,important;' +
+    'family:sammen,together;' +
+    'house:besøke,visit;' +
+    'calendar:helg,helgen,weekend,yesterday;' +
+    'clock:nå,now,senere,later,lenge;' +
+    'bag:kjøpte,bought';
 
   var WORD2KEY = {}, KEYWORDS = [];
   MAP_SRC.split(';').forEach(function (part) {
@@ -651,8 +758,17 @@
     }
     return null;
   }
+  var PHRASE2KEY = {
+    'liker ikke': 'thumbs-down',   /* negation beats first-token liker */
+    'to tre': 'number',            /* numbers, not tree */
+    'fire fem': 'number',          /* numbers, not fire */
+    'jeg er sulten': 'hungry',
+    'kan du hjelpe meg': 'help'
+  };
   function iconFor(item) {
     if (!item) return null;
+    var phraseKey = PHRASE2KEY[tokens(item.no || '').join(' ')];
+    if (phraseKey) return icon(phraseKey);
     var toks = tokens((item.no || '') + ' ' + (item.en || '')), i, key;
     for (i = 0; i < toks.length; i++) {           /* exact / definite-form match */
       key = lookup(toks[i]);

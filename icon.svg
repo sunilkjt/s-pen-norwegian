@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="S Pen Norwegian app icon">
+  <!-- Maskable-safe: important art stays inside the centre 80% circle. -->
+  <rect width="512" height="512" fill="#1d6fb8"/>
+  <path d="M0 380 L150 230 L250 330 L340 220 L512 380 L512 512 L0 512 Z" fill="#fdf6ec"/>
+  <path d="M0 440 Q128 402 256 440 T512 440 L512 512 L0 512 Z" fill="#2e9e6b"/>
+  <circle cx="368" cy="140" r="44" fill="#ffc93c"/>
+  <g transform="rotate(35 292 258)">
+    <rect x="274" y="112" width="36" height="218" rx="18" fill="#333333"/>
+    <path d="M274 330 L310 330 L292 398 Z" fill="#f4a259"/>
+    <rect x="274" y="112" width="36" height="34" rx="17" fill="#e4572e"/>
+  </g>
+  <text x="104" y="208" font-family="sans-serif" font-size="112" font-weight="700" fill="#ffffff">Å</text>
+</svg>

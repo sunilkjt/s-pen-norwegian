@@ -7,23 +7,140 @@ const LESSONS = window.COURSE.lessons;
 const PHRASES = window.COURSE.phrases;
 
 let state = loadState();
-let fingerWrite = false;
+/* v6 local: input mode — "pen" (S Pen, palm rejection) or "finger"
+   (touch writing for when there is no S Pen). Mouse always works. */
+function inputModeFromSaved(s) {
+  if (!s) return "pen";
+  if (s.inputMode === "finger" || s.inputMode === "pen") return s.inputMode;
+  if (s.fingerWrite === true || s.finger === true) return "finger"; // legacy setting
+  return "pen";
+}
+function isFingerMode() { return state.inputMode === "finger"; }
+function ww() { return isFingerMode() ? "your finger" : "your S Pen"; } // write with …
+function pointerAllowed(pointerType, mode) {
+  if (pointerType === "pen" || pointerType === "mouse") return true;
+  return mode === "finger"; // touch only in finger mode = palm rejection in pen mode
+}
+function setInputMode(mode, opts) {
+  state.inputMode = mode === "finger" ? "finger" : "pen";
+  if (state.inputMode === "finger") state.inputHintSeen = true;
+  saveState();
+  refreshInputModeUI();
+  if (!opts || !opts.quiet) {
+    toast(state.inputMode === "finger"
+      ? "Finger touch ON. Write with your finger. Your palm may also make marks — rest it lightly."
+      : "S Pen mode ON. Touch is blocked so your palm makes no marks. Mouse still works.");
+  }
+}
+function refreshInputModeUI() {
+  document.querySelectorAll("[data-input-mode]").forEach(b => {
+    const on = b.dataset.inputMode === state.inputMode;
+    b.classList.toggle("primary", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  document.querySelectorAll("[data-canvas-hint]").forEach(h => {
+    h.textContent = isFingerMode() ? "👆 Finger touch — write here" : "✎ S Pen or mouse — write here";
+  });
+  document.querySelectorAll("[data-write-with]").forEach(el => { el.textContent = ww(); });
+  document.querySelectorAll(".inputhintchip").forEach(chip => { chip.hidden = isFingerMode(); });
+}
+function inputModeToggleHtml() {
+  return `<div class="inputmode" role="group" aria-label="Choose S Pen or finger touch writing">
+    <span class="inputmodelabel">No S Pen? Write with finger:</span>
+    <button type="button" class="btn ${!isFingerMode() ? "primary" : ""}" data-input-mode="pen" aria-pressed="${!isFingerMode()}" aria-label="Write with S Pen, palm rejection on">✎ S Pen</button>
+    <button type="button" class="btn ${isFingerMode() ? "primary" : ""}" data-input-mode="finger" aria-pressed="${isFingerMode()}" aria-label="Write with finger touch, no S Pen needed">👆 Finger touch</button>
+    <small class="muted">Mouse works always on PC.${isFingerMode() ? " Finger mode: your palm may also make marks." : " S Pen mode: palm makes no marks."}</small>
+  </div>`;
+}
+function wireInputModeToggle(root) {
+  (root || document).querySelectorAll("[data-input-mode]").forEach(b => {
+    if (b.dataset.inputWired) return;
+    b.dataset.inputWired = "1";
+    b.addEventListener("click", () => setInputMode(b.dataset.inputMode));
+  });
+}
+
+/* v8 local: larger text accessibility toggle, persisted. */
+function applyLargerText() {
+  document.documentElement.classList.toggle("larger-text", Boolean(state.largerText));
+  document.documentElement.dataset.largerText = state.largerText ? "on" : "off";
+  document.querySelectorAll("[data-larger-text]").forEach(b => {
+    b.setAttribute("aria-pressed", String(Boolean(state.largerText)));
+    b.classList.toggle("primary", Boolean(state.largerText));
+  });
+}
+function setLargerText(on) {
+  state.largerText = Boolean(on);
+  saveState();
+  applyLargerText();
+  toast(state.largerText ? "Larger text ON. Easier to read." : "Larger text OFF.");
+}
+function largerTextToggleHtml() {
+  return `<div class="inputmode" role="group" aria-label="Text size">
+    <span class="inputmodelabel">Text size:</span>
+    <button type="button" class="btn ${state.largerText ? "primary" : ""}" data-larger-text="1"
+      aria-pressed="${Boolean(state.largerText)}" aria-label="Larger text on or off">Aa Larger text</button>
+  </div>`;
+}
+function wireLargerTextToggle(root) {
+  (root || document).querySelectorAll("[data-larger-text]").forEach(b => {
+    if (b.dataset.largerWired) return;
+    b.dataset.largerWired = "1";
+    b.addEventListener("click", () => setLargerText(!state.largerText));
+  });
+}
 
 function freshState(theme) {
   return { completed: {}, words: {}, studyDays: [], theme: theme || "",
     xp: 0, badges: [], dailyDone: "", gameWins: 0, storyDone: {}, grammarDone: {}, exploreSeen: {},
     mode: "basic", step0: { letters: {}, numbers: {}, phrases: {} },
-    writing: { done: {}, counts: {} }, basicDailyDone: "", galaxyDone: {} };
+    writing: { done: {}, counts: {} }, basicDailyDone: "", galaxyDone: {},
+    diary: { entries: {} }, speakDone: {}, inputMode: "pen", inputHintSeen: false, largerText: false,
+    onboardingSeen: false,
+    pictureHistory: {},
+    writingStats: { wordsWritten: 0, modesTried: {} } };
 }
-function loadState() {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (raw) {
-      const s = JSON.parse(raw);
+function cleanWordMap(m) {
+  const out = {};
+  if (!m || typeof m !== "object" || Array.isArray(m)) return out;
+  for (const [k, v] of Object.entries(m)) {
+    if (!v || typeof v !== "object" || Array.isArray(v) || typeof v.no !== "string" || !v.no) continue;
+    out[k] = { no: v.no, seen: Number(v.seen) || 0, wrong: Number(v.wrong) || 0,
+      status: v.status === "weak" ? "weak" : v.status === "known" ? "known" : "new",
+      nextReview: Number(v.nextReview) || 0 };
+  }
+  return out;
+}
+function cleanPictureHistory(m) {
+  const out = {};
+  if (!m || typeof m !== "object" || Array.isArray(m)) return out;
+  for (const [k, v] of Object.entries(m)) {
+    if (!v || typeof v !== "object" || Array.isArray(v) || typeof v.no !== "string" || !v.no) continue;
+    out[k] = { no: v.no, en: String(v.en || ""), pron: String(v.pron || ""),
+      category: String(v.category || "all"),
+      firstSeen: String(v.firstSeen || ""), lastSeen: String(v.lastSeen || ""),
+      seenCount: Number(v.seenCount) || 0, listenCount: Number(v.listenCount) || 0,
+      writtenCount: Number(v.writtenCount) || 0, xpDay: String(v.xpDay || ""),
+      writeDay: String(v.writeDay || "") };
+  }
+  return out;
+}
+function cleanDiaryEntries(m) {
+  const out = {};
+  if (!m || typeof m !== "object" || Array.isArray(m)) return out;
+  for (const [k, v] of Object.entries(m)) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) continue;
+    out[k] = { ...v, date: String(v.date || k),
+      sentences: Array.isArray(v.sentences) ? v.sentences.filter(x => typeof x === "string") : [] };
+  }
+  return out;
+}
+function normalizeState(s) {
+  if (!s || typeof s !== "object") return freshState("");
       const base = freshState(s.theme || "");
       // v1 -> v2 migration: keep completed/words/studyDays/theme exactly, add new fields.
       return Object.assign(base, {
-        completed: s.completed || {}, words: s.words || {}, studyDays: s.studyDays || [],
+        completed: s.completed || {}, words: cleanWordMap(s.words), studyDays: Array.isArray(s.studyDays) ? s.studyDays.filter(d => typeof d === "string") : [],
         xp: s.xp || 0, badges: s.badges || [], dailyDone: s.dailyDone || "",
         gameWins: s.gameWins || 0, storyDone: s.storyDone || {},
         grammarDone: s.grammarDone || {}, exploreSeen: s.exploreSeen || {},
@@ -41,9 +158,33 @@ function loadState() {
           counts: (s.writing && s.writing.counts) || {}
         },
         basicDailyDone: s.basicDailyDone || "",
-        galaxyDone: s.galaxyDone || {}
+        galaxyDone: s.galaxyDone || {},
+        diary: { entries: cleanDiaryEntries(s.diary && s.diary.entries) },
+        pictureHistory: cleanPictureHistory(s.pictureHistory),
+        speakDone: s.speakDone || {},
+        inputMode: inputModeFromSaved(s),
+        inputHintSeen: Boolean(s.inputHintSeen),
+        largerText: Boolean(s.largerText),
+        // v10: welcome shows once on first open. Existing users who
+        // already have progress have clearly opened the app before.
+        onboardingSeen: typeof s.onboardingSeen === "boolean" ? s.onboardingSeen
+          : Boolean((s.xp || 0) > 0 || Object.keys(s.completed || {}).length ||
+              (s.studyDays || []).length || Object.keys(s.words || {}).length ||
+              Object.keys((s.diary && s.diary.entries) || {}).length ||
+              Object.keys(s.pictureHistory || {}).length ||
+              (s.step0 && (Object.keys(s.step0.letters || {}).length ||
+                Object.keys(s.step0.numbers || {}).length ||
+                Object.keys(s.step0.phrases || {}).length))),
+        writingStats: {
+          wordsWritten: (s.writingStats && s.writingStats.wordsWritten) || 0,
+          modesTried: (s.writingStats && s.writingStats.modesTried) || {}
+        }
       });
-    }
+}
+function loadState() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) return normalizeState(JSON.parse(raw));
   } catch (e) { /* fresh start */ }
   return freshState("");
 }
@@ -51,7 +192,15 @@ function saveState() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { /* storage full/blocked */ }
   updateBadge();
 }
-function today() { return new Date().toISOString().slice(0, 10); }
+function today() { // local date (Oslo wall clock), not UTC
+  const d = new Date();
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function dayIndex() { // whole local days since epoch, for daily rotation
+  const d = new Date();
+  return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+}
 function markStudyDay() {
   const t = today();
   if (!state.studyDays.includes(t)) { state.studyDays.push(t); saveState(); }
@@ -103,6 +252,48 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $toast.hidden = true; }, 3600);
 }
+/* v11 local: APK/WebView readiness.
+   In an Android WebView (Capacitor), <a download> often does nothing,
+   so exports prefer the system share sheet there, then clipboard for
+   text. In a normal browser the normal download stays first choice.
+   No Capacitor plugin is assumed — only web APIs, feature-detected. */
+function isNativeWebView() {
+  try {
+    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" &&
+        window.Capacitor.isNativePlatform()) return true;
+  } catch (e) { /* fall through to UA check */ }
+  return /Android/i.test(navigator.userAgent || "") && /;\s*wv\)/.test(navigator.userAgent || "");
+}
+function anchorDownload(filename, href) {
+  const a = document.createElement("a");
+  a.href = href; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function shareOrDownloadFile(filename, blob, textFallback) {
+  const file = (typeof File === "function")
+    ? new File([blob], filename, { type: blob.type || "application/octet-stream" }) : null;
+  const canShareFile = Boolean(file && navigator.share && navigator.canShare &&
+    navigator.canShare({ files: [file] }));
+  if (isNativeWebView() && canShareFile) {
+    try {
+      await navigator.share({ files: [file], title: filename });
+      toast("Choose where to save or send it.");
+      return "shared";
+    } catch (e) {
+      if (e && e.name === "AbortError") return "cancelled"; // user closed share sheet
+      // fall through to clipboard / download
+    }
+  }
+  if (isNativeWebView() && textFallback != null) {
+    copyText(textFallback, "Download does not work in this app view, so the text was copied. Paste it in Samsung Notes or a file.");
+    return "copied";
+  }
+  const url = URL.createObjectURL(blob);
+  anchorDownload(filename, url);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return "downloaded";
+}
+
 function shuffle(arr) {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
@@ -132,8 +323,32 @@ const BADGES = [
   { id: "week", label: "7 study days", test: () => state.studyDays.length >= 7 },
   { id: "gamer", label: "Game winner", test: () => (state.gameWins || 0) >= 1 },
   { id: "explorer", label: "Explorer: 10 places", test: () => Object.keys(state.exploreSeen || {}).length >= 10 },
-  { id: "storyteller", label: "Story reader", test: () => Object.keys(state.storyDone || {}).length >= 1 }
+  { id: "storyteller", label: "Story reader", test: () => Object.keys(state.storyDone || {}).length >= 1 },
+  // v7 local: basic writing achievements (pure tests live in basic.js)
+  ...(((window.BASIC && BASIC.writingBadges) || []).map(b => ({
+    id: b.id, label: b.label, sub: b.sub, writing: true, test: () => b.test(state)
+  })))
 ];
+function writingBadges() { return BADGES.filter(b => b.writing); }
+function countWritten(n) {
+  if (!state.writingStats) state.writingStats = { wordsWritten: 0, modesTried: {} };
+  state.writingStats.wordsWritten = (state.writingStats.wordsWritten || 0) + (n || 1);
+  const badge = checkBadges();
+  saveState();
+  if (badge) toast("New badge: " + badge.label + "!");
+}
+function recordInputTried(pointerType) {
+  const mode = pointerType === "pen" ? "pen" : pointerType === "touch" ? "finger" : null;
+  if (!mode) return;
+  if (!state.writingStats) state.writingStats = { wordsWritten: 0, modesTried: {} };
+  if (!state.writingStats.modesTried) state.writingStats.modesTried = {};
+  if (!state.writingStats.modesTried[mode]) {
+    state.writingStats.modesTried[mode] = true;
+    const badge = checkBadges();
+    saveState();
+    if (badge) toast("New badge: " + badge.label + "!");
+  }
+}
 function checkBadges() {
   let earned = null;
   for (const b of BADGES) {
@@ -149,12 +364,9 @@ function addXP(n, why) {
   toast("+" + n + " XP" + (why ? " — " + why : "") + (badge ? " · New badge: " + badge.label + "!" : ""));
 }
 function streakDays() {
-  const days = new Set(state.studyDays);
-  let streak = 0;
-  const d = new Date();
-  if (!days.has(d.toISOString().slice(0, 10))) d.setDate(d.getDate() - 1);
-  while (days.has(d.toISOString().slice(0, 10))) { streak++; d.setDate(d.getDate() - 1); }
-  return streak;
+  // Honest streak from saved study days only (pure helper in basic.js).
+  if (window.BASIC && BASIC.currentStreak) return BASIC.currentStreak(state.studyDays, today());
+  return state.studyDays.includes(today()) ? 1 : 0;
 }
 function completeDaily(score) {
   const first = state.dailyDone !== today();
@@ -231,6 +443,7 @@ function nextBasicLessonId() {
 }
 function setMode(mode) {
   state.mode = mode === "full" ? "full" : "basic";
+  resetTransientState();
   saveState();
   updateNavMode();
   toast(state.mode === "basic"
@@ -242,7 +455,7 @@ function updateNavMode() {
   const basic = isBasic();
   document.querySelectorAll("[data-nav]").forEach(b => {
     const v = b.dataset.nav;
-    const laterOnly = ["explore", "stories", "grammar", "flashcards", "phrasebook"].includes(v);
+    const laterOnly = ["stories", "grammar", "flashcards", "phrasebook"].includes(v); // Explore pictures stay in Basic
     b.style.display = basic && laterOnly ? "none" : "";
   });
   const modeBtn = document.getElementById("modeBtn");
@@ -307,7 +520,11 @@ if ("speechSynthesis" in window) {
   pickVoice();
   speechSynthesis.onvoiceschanged = pickVoice;
 }
-function speak(text, pron) {
+function listenRates() {
+  const B = window.BASIC;
+  return (B && B.config && B.config.listenRates) || { slow: 0.7, normal: 0.95 };
+}
+function speak(text, pron, rate) {
   pickVoice();
   if (!("speechSynthesis" in window) || !nbVoice) {
     toast("No Norwegian voice on this device. Say it like: " + (pron || text));
@@ -317,9 +534,19 @@ function speak(text, pron) {
   const u = new SpeechSynthesisUtterance(text);
   u.voice = nbVoice;
   u.lang = nbVoice.lang;
-  u.rate = 0.82;
+  u.rate = rate || listenRates().normal;
   speechSynthesis.speak(u);
   return true;
+}
+/* v6 local: slow / normal listen buttons for basic words and phrases. */
+function listenPairHtml() {
+  const r = listenRates();
+  return `<button class="btn blue" type="button" data-listen-rate="${r.slow}" aria-label="Listen slow in Norwegian">🐢 Listen slow</button>
+          <button class="btn blue" type="button" data-listen-rate="${r.normal}" aria-label="Listen in Norwegian at normal speed">🔊 Listen</button>`;
+}
+function wireListenPair(text, pron) {
+  $app.querySelectorAll("[data-listen-rate]").forEach(b =>
+    b.addEventListener("click", () => speak(text, pron, Number(b.dataset.listenRate))));
 }
 
 /* ---------- Writing canvas: S Pen / mouse / optional finger (v2) ---------- */
@@ -339,30 +566,40 @@ function makeCanvas(guideText, opts) {
   const guide = document.createElement("div");
   guide.className = "guide";
   guide.textContent = guideText || "";
-  guide.style.fontSize = guideText && guideText.length > 24 ? "2rem" : guideText && guideText.length > 12 ? "2.8rem" : "3.6rem";
+  guide.style.fontSize = guideText && guideText.length > 24 ? "clamp(1.35rem,6vw,2rem)" : guideText && guideText.length > 12 ? "clamp(1.8rem,8vw,2.8rem)" : "clamp(2.4rem,11vw,3.6rem)";
   const hint = document.createElement("div");
   hint.className = "canvashint";
-  hint.textContent = "✎ S Pen or mouse — write here";
+  hint.dataset.canvasHint = "1";
+  hint.textContent = isFingerMode() ? "👆 Finger touch — write here" : "✎ S Pen or mouse — write here";
+  const hintChip = document.createElement("button");
+  hintChip.type = "button";
+  hintChip.className = "inputhintchip";
+  hintChip.textContent = "No S Pen? Tap Finger touch 👆";
+  hintChip.hidden = true;
+  hintChip.addEventListener("click", () => { setInputMode("finger"); hintChip.hidden = true; hint.hidden = false; });
   const hoverDot = document.createElement("div");
   hoverDot.className = "hoverdot";
   hoverDot.hidden = true;
   const canvas = document.createElement("canvas");
   if (opts.height) canvas.style.height = opts.height + "px";
-  canvas.setAttribute("aria-label", "Writing area. Use S Pen or mouse to write.");
-  box.append(guide, hint, canvas, hoverDot);
+  canvas.setAttribute("aria-label", "Writing area. Use S Pen, finger touch, or mouse to write.");
+  box.append(guide, hint, hintChip, canvas, hoverDot);
 
   const toolbar = document.createElement("div");
   toolbar.className = "btnrow canvastools";
-  function toolBtn(label, cls) {
+  toolbar.setAttribute("role", "toolbar");
+  toolbar.setAttribute("aria-label", "Writing tools");
+  function toolBtn(label, cls, ariaLabel) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "btn tool" + (cls ? " " + cls : ""); b.textContent = label;
+    b.setAttribute("aria-label", ariaLabel || label);
     return b;
   }
-  const undoBtn = toolBtn("↩ Undo");
-  const redoBtn = toolBtn("↪ Redo");
-  const eraserBtn = toolBtn("Eraser");
+  const undoBtn = toolBtn("↩ Undo", "", "Undo last writing stroke");
+  const redoBtn = toolBtn("↪ Redo", "", "Redo writing stroke");
+  const eraserBtn = toolBtn("Eraser", "", "Eraser on or off");
   eraserBtn.setAttribute("aria-pressed", "false");
-  const clearBtn = toolBtn("Clear");
+  const clearBtn = toolBtn("Clear", "", "Clear all writing on this canvas");
   const colours = ["", "#ba0c2f", "#0057b8", "#137547", "#e07b00", "#7c3aed", "#e75480"];
   const swatches = document.createElement("span");
   swatches.className = "swatches";
@@ -390,14 +627,15 @@ function makeCanvas(guideText, opts) {
   sizeInput.setAttribute("aria-label", "Pen thickness");
   sizeInput.addEventListener("input", () => { penSize = Number(sizeInput.value); });
   sizeLabel.appendChild(sizeInput);
-  const toggle = document.createElement("label");
-  toggle.className = "toggle";
-  const toggleInput = document.createElement("input");
-  toggleInput.type = "checkbox";
-  toggleInput.checked = fingerWrite;
-  toggleInput.addEventListener("change", () => { fingerWrite = toggleInput.checked; });
-  toggle.append(toggleInput, document.createTextNode("Finger write"));
-  toolbar.append(undoBtn, redoBtn, eraserBtn, clearBtn, swatches, sizeLabel, toggle);
+  const inputToggle = document.createElement("span");
+  inputToggle.className = "inputmode canvasinputmode";
+  inputToggle.setAttribute("role", "group");
+  inputToggle.setAttribute("aria-label", "Choose S Pen or finger touch writing");
+  inputToggle.innerHTML = `<span class="inputmodelabel">No S Pen? Write with finger:</span>
+    <button type="button" class="btn tool ${!isFingerMode() ? "primary" : ""}" data-input-mode="pen" aria-pressed="${!isFingerMode()}" aria-label="Write with S Pen, palm rejection on">✎ S Pen</button>
+    <button type="button" class="btn tool ${isFingerMode() ? "primary" : ""}" data-input-mode="finger" aria-pressed="${isFingerMode()}" aria-label="Write with finger touch, no S Pen needed">👆 Finger touch</button>`;
+  toolbar.append(undoBtn, redoBtn, eraserBtn, clearBtn, swatches, sizeLabel, inputToggle);
+  wireInputModeToggle(toolbar);
   wrap.append(box, toolbar);
 
   const ctx = canvas.getContext("2d");
@@ -467,16 +705,22 @@ function makeCanvas(guideText, opts) {
       tilt, t: e.timeStamp || Date.now()
     };
   }
-  function allowed(e) {
-    if (e.pointerType === "pen" || e.pointerType === "mouse") return true;
-    return fingerWrite; // touch/finger blocked by default = palm rejection
-  }
+  function allowed(e) { return pointerAllowed(e.pointerType, state.inputMode); }
   canvas.addEventListener("pointerdown", e => {
-    if (!allowed(e) || activePointer !== null) return;
+    if (activePointer !== null) return; // ignore extra touches while drawing
+    if (!allowed(e)) {
+      // First blocked touch in S Pen mode: gentle hint to enable finger.
+      if (e.pointerType === "touch" && !state.inputHintSeen) hintChip.hidden = false;
+      return;
+    }
     e.preventDefault();
+    recordInputTried(e.pointerType);
     activePointer = e.pointerId;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
-    current = { points: [pointFromEvent(e)], colour: erasing ? "" : penColour, size: penSize, eraser: erasing };
+    const brushScale = e.pointerType === "touch"
+      ? ((window.BASIC && BASIC.config.fingerBrushScale) || 1.6) : 1;
+    current = { points: [pointFromEvent(e)], colour: erasing ? "" : penColour,
+                size: penSize * brushScale, eraser: erasing };
     redoStack.length = 0;
     hint.hidden = true;
     redraw();
@@ -556,10 +800,13 @@ function makeCanvas(guideText, opts) {
     octx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim() || "#ffffff";
     octx.fillRect(0, 0, out.width, out.height);
     octx.drawImage(canvas, 0, 0, out.width, out.height);
-    const a = document.createElement("a");
-    a.download = filename || "s-pen-drawing.png";
-    a.href = out.toDataURL("image/png");
-    a.click();
+    const name = filename || "s-pen-drawing.png";
+    if (out.toBlob) {
+      out.toBlob(blob => {
+        if (blob) shareOrDownloadFile(name, blob);
+        else anchorDownload(name, out.toDataURL("image/png"));
+      }, "image/png");
+    } else anchorDownload(name, out.toDataURL("image/png"));
   }
 
   return {
@@ -585,13 +832,33 @@ function updateBadge() {
   badge.textContent = n;
   badge.hidden = n === 0;
 }
-function go(view) {
+function go(view, opts) {
+  stopSpeakRecording();
+  const KNOWN = ["home","welcome","step0","writing","todaywriting","diary","weakreview",
+    "speak","printsheet","galaxy","games","daily","freedraw","handflash","explore",
+    "stories","grammar","flashcards","review","phrasebook"];
+  if (!KNOWN.includes(view)) view = "home";
+  if (view === "review" && isBasic()) view = "weakreview"; // one basic review, no A2 pool
+  if (view === "home" && !state.onboardingSeen) view = "welcome";
   currentView = view;
   setActiveNav();
-  if (view === "home") renderHome();
+  /* v11 local: browser/Android back button. Each top view is a history
+     entry, so Back returns to the previous screen instead of closing
+     the app (Capacitor WebView uses the same history stack). */
+  try {
+    if (opts && opts.fromHistory) { /* already on this entry */ }
+    else if (opts && opts.replace) history.replaceState({ view }, "", "#" + view);
+    else if (!history.state || history.state.view !== view) history.pushState({ view }, "", "#" + view);
+  } catch (e) { /* history is a bonus, never a blocker */ }
+  if (view === "welcome") renderWelcome(0);
+  else if (view === "home") renderHome();
   else if (view === "step0") renderStep0();
   else if (view === "writing") renderWritingSchool();
   else if (view === "todaywriting") renderTodayWriting();
+  else if (view === "diary") renderDiary();
+  else if (view === "weakreview") renderWeakReview();
+  else if (view === "speak") renderSpeakPhrases();
+  else if (view === "printsheet") renderPrintSheet();
   else if (view === "galaxy") renderGalaxy();
   else if (view === "games") { if (typeof renderGames === "function") renderGames(); else renderHome(); }
   else if (view === "daily") { if (typeof renderDailyChallenge === "function") renderDailyChallenge(); else renderHome(); }
@@ -606,10 +873,83 @@ function go(view) {
   $app.focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
 }
+function homeBackHtml() { return `<button class="btn" data-home-back type="button">← Home</button>`; }
+function wireHomeBack() {
+  $app.querySelectorAll("[data-home-back]").forEach(b =>
+    b.addEventListener("click", () => go("home")));
+}
 document.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => go(b.dataset.nav)));
 document.getElementById("brandBtn").addEventListener("click", () => go("home"));
 const modeBtnEl = document.getElementById("modeBtn");
 if (modeBtnEl) modeBtnEl.addEventListener("click", () => setMode(isBasic() ? "full" : "basic"));
+
+
+/* ---------- v10 local: first-open welcome (shown once, skippable) ---------- */
+function finishWelcome(nextView) {
+  state.onboardingSeen = true;
+  saveState();
+  go(nextView || "home");
+}
+function renderWelcome(step) {
+  currentView = "welcome";
+  setActiveNav();
+  const dots = [0, 1, 2].map(i =>
+    `<span class="welcomedot ${i === step ? "on" : ""}" aria-hidden="true"></span>`).join("");
+  let body = "";
+  if (step === 0) {
+    body = `
+      ${artMascot("fox", "happy", "welcomemascot")}
+      <h1>Hei, Sunil! Welcome.</h1>
+      <p>Learn Norwegian from zero, very basic first. How do you want to write?</p>
+      ${inputModeToggleHtml()}
+      <p class="muted">You can change this any time. Mouse works always on PC.</p>
+      <div class="btnrow">
+        <button class="btn primary bigprimary" id="welcomeNext" type="button">Next →</button>
+        <button class="btn" id="welcomeSkip" type="button">Skip welcome</button>
+      </div>`;
+  } else if (step === 1) {
+    body = `
+      ${artMascot("cat", "happy", "welcomemascot")}
+      <h1>Basic A1. Slow is good.</h1>
+      <p>You know nothing yet? Perfect. One word at a time:
+        look, trace, copy, write from memory with <strong><span data-write-with>${ww()}</span></strong>.
+        Five minutes a day is enough.</p>
+      <p class="muted">Harder lessons wait under “Later — after A1 basics”. Not now.</p>
+      <div class="btnrow">
+        <button class="btn" id="welcomeBack" type="button">← Back</button>
+        <button class="btn primary bigprimary" id="welcomeNext" type="button">Next →</button>
+        <button class="btn" id="welcomeSkip" type="button">Skip welcome</button>
+      </div>`;
+  } else {
+    body = `
+      ${artMascot("bird", "wow", "welcomemascot")}
+      <h1>Start with Step 0</h1>
+      <p>Letters <strong>A–Å</strong>, numbers and your first words:
+        <em>hei, takk, jeg heter Sunil</em>. Trace them, then write them yourself.</p>
+      <div class="btnrow">
+        <button class="btn" id="welcomeBack" type="button">← Back</button>
+        <button class="btn primary bigprimary" id="welcomeStart" type="button">▶ Start Step 0</button>
+        <button class="btn" id="welcomeHome" type="button">Go to home</button>
+      </div>`;
+  }
+  $app.innerHTML = `<section class="card welcome" aria-label="Welcome, step ${step + 1} of 3">
+    <p class="pill">Welcome · step ${step + 1} of 3</p>
+    ${body}
+    <div class="welcomedots" aria-hidden="true">${dots}</div>
+  </section>`;
+  wireInputModeToggle($app);
+  const next = document.getElementById("welcomeNext");
+  if (next) next.addEventListener("click", () => renderWelcome(step + 1));
+  const back = document.getElementById("welcomeBack");
+  if (back) back.addEventListener("click", () => renderWelcome(step - 1));
+  const skip = document.getElementById("welcomeSkip");
+  if (skip) skip.addEventListener("click", () => finishWelcome("home"));
+  const start = document.getElementById("welcomeStart");
+  if (start) start.addEventListener("click", () => finishWelcome("step0"));
+  const home = document.getElementById("welcomeHome");
+  if (home) home.addEventListener("click", () => finishWelcome("home"));
+  window.scrollTo({ top: 0 });
+}
 
 /* ---------- Home ---------- */
 function renderHome() {
@@ -626,7 +966,7 @@ function renderHome() {
     ? `Lesson ${next.id}: ${next.title} — learn ${next.items.length} words, trace and write each one, then a small quiz.`
     : "All lessons done. Review weak words, play games and use your phrasebook.";
   const navCards = [
-    ["games", "Games", "Match, listen, circle and connect with your S Pen", "fox"],
+    ["games", "Games", "Match, listen, circle and connect by writing", "fox"],
     ["explore", "Explore", "Tap the city and the house to learn words", "bird"],
     ["stories", "Stories", "Café, supermarket and work conversations", "cat"],
     ["grammar", "Grammar", "Small visual grammar, no hard words", "bear"],
@@ -638,7 +978,7 @@ function renderHome() {
       <div class="heroart">${artScene("fjord")}</div>
       <div class="herotext">
         <h1>Hei, Sunil! Learn Norwegian from zero</h1>
-        <p>One small lesson at a time. Learn a word, <strong>trace it with your S Pen</strong>, write it from memory, play, then quiz. On PC, use mouse and keyboard.</p>
+        <p>One small lesson at a time. Learn a word, <strong>trace it with <span data-write-with>${ww()}</span></strong>, write it from memory, play, then quiz. On PC, use mouse and keyboard.</p>
         <div class="btnrow">
           ${next ? `<button class="btn primary" id="startBtn" type="button">${done === 0 ? "▶ Start Lesson 1" : `▶ Continue: Lesson ${next.id}`}</button>` : ""}
           <button class="btn" id="dailyBtn" type="button">${dailyDone ? "✓ Daily Challenge done" : "★ Daily Challenge"}</button>
@@ -699,12 +1039,15 @@ function renderHome() {
   $app.querySelectorAll("[data-lesson]").forEach(b => b.addEventListener("click", () => startLesson(Number(b.dataset.lesson))));
   document.getElementById("resetBtn").addEventListener("click", () => {
     if (confirm("Reset all progress? Lessons, XP, badges, weak words and study days will be cleared. This cannot be undone.")) {
-      const keepMode = state.mode;
+      const keepMode = state.mode, keepInput = state.inputMode, keepLarger = state.largerText;
       state = freshState(state.theme);
       state.mode = keepMode;
+      state.inputMode = keepInput;
+      state.largerText = keepLarger;
+      resetTransientState();
       saveState(); updateNavMode();
       toast("Progress reset. Start again at Step 0.");
-      renderHome();
+      go("home"); // onboardingSeen=false again -> welcome shows once more
     }
   });
 }
@@ -760,45 +1103,45 @@ function renderItem() {
         <div class="meaning">${esc(item.en)}</div>
         <div class="example"><div class="no" lang="nb">${esc(item.example)}</div><div class="muted">${esc(item.exampleEn)}</div></div>
         <div class="btnrow">
-          <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
-          <button class="btn primary" id="nextBtn" type="button">Trace it with S Pen →</button>
+          ${listenPairHtml()}
+          <button class="btn primary" id="nextBtn" type="button">Trace it with <span data-write-with>${ww()}</span> →</button>
         </div>
         </div>
       </section>`;
-    document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
+    wireListenPair(item.no, item.pron);
     document.getElementById("nextBtn").addEventListener("click", () => { session.phase = "trace"; renderItem(); });
   } else if (phase === "trace") {
     $app.innerHTML = `${head}
       <section class="card">
         <h2>Trace: <span lang="nb">${esc(item.no)}</span></h2>
-        <p>Write over the faint letters with your S Pen. On PC, hold the mouse button and draw. Say it out loud: <strong>${esc(item.pron)}</strong></p>
+        <p>Write over the faint letters with <span data-write-with>${ww()}</span>. On PC, hold the mouse button and draw. Say it out loud: <strong>${esc(item.pron)}</strong></p>
         <div id="canvasSlot"></div>
         <div class="btnrow">
-          <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+          ${listenPairHtml()}
           <button class="btn primary" id="nextBtn" type="button">${isBasic() ? "Copy it yourself →" : "Write from memory →"}</button>
         </div>
         ${skipWritingHtml()}
       </section>`;
     document.getElementById("canvasSlot").appendChild(makeCanvas(item.no).el);
-    document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
+    wireListenPair(item.no, item.pron);
     document.getElementById("nextBtn").addEventListener("click", () => { session.phase = isBasic() ? "copy" : "write"; renderItem(); });
     wireSkipWriting(isBasic() ? "copy" : "write");
   } else if (phase === "copy") {
     $app.innerHTML = `${head}
       <section class="card">
         <h2>Copy the word</h2>
-        <p>Look at the word. Write it with your S Pen. No faint letters now.</p>
+        <p>Look at the word. Write it with <span data-write-with>${ww()}</span>. No faint letters now.</p>
         <div class="bigword" lang="nb">${esc(item.no)}</div>
         <p class="pron">Say: ${esc(item.pron)} · ${esc(item.en)}</p>
         <div id="canvasSlot"></div>
         <div class="btnrow">
-          <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+          ${listenPairHtml()}
           <button class="btn primary" id="nextBtn" type="button">Write from memory →</button>
         </div>
         ${skipWritingHtml()}
       </section>`;
     document.getElementById("canvasSlot").appendChild(makeCanvas("").el);
-    document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
+    wireListenPair(item.no, item.pron);
     document.getElementById("nextBtn").addEventListener("click", () => { session.phase = "write"; renderItem(); });
     wireSkipWriting("write");
   } else if (phase === "play") {
@@ -1035,15 +1378,17 @@ let flash = null;
 function renderFlashcards() {
   const items = learnedItems();
   if (!items.length) {
-    $app.innerHTML = `<section class="card"><h1>Flashcards</h1>
+    $app.innerHTML = `${homeBackHtml()}<section class="card"><h1>Flashcards</h1>
       <p>No words yet. Finish Lesson 1 first, then your words appear here.</p>
       <div class="btnrow"><button class="btn primary" id="goLesson" type="button">Start Lesson 1</button></div></section>`;
+    wireHomeBack();
     document.getElementById("goLesson").addEventListener("click", () => startLesson(1));
     return;
   }
   if (!flash || flash.done) flash = { items: shuffle(items), index: 0, flipped: false, done: false };
   const item = flash.items[flash.index];
   $app.innerHTML = `
+    ${homeBackHtml()}
     <h1>Flashcards</h1>
     <p class="muted">Card ${flash.index + 1} of ${flash.items.length}. Tap the card or press <span class="kbd">Space</span> to flip.</p>
     <section class="card flashcard" id="flashCard" role="button" tabindex="0" aria-label="Flashcard. Activate to flip.">
@@ -1058,6 +1403,7 @@ function renderFlashcards() {
       <button class="btn good" id="knowBtn" type="button">✓ I know it</button>
       <button class="btn" id="stillBtn" type="button">↻ Still learning</button>
     </div>`;
+  wireHomeBack();
   const flip = () => { flash.flipped = !flash.flipped; renderFlashcards(); };
   document.getElementById("flashCard").addEventListener("click", flip);
   document.getElementById("flashCard").addEventListener("keydown", e => {
@@ -1112,15 +1458,17 @@ function renderReview() {
   }
   const item = review.items[review.index];
   $app.innerHTML = `
+    ${homeBackHtml()}
     <h1>Review weak words</h1>
     <p class="muted">Word ${review.index + 1} of ${review.items.length}</p>
     <section class="card">
       <h2>Write in Norwegian: ${esc(item.en)}</h2>
-      <p>Write it with your S Pen (or mouse), then show the answer and check yourself honestly.</p>
+      <p>Write it with <span data-write-with>${ww()}</span> (or mouse), then show the answer and check yourself honestly.</p>
       <div id="canvasSlot"></div>
       <div id="answerSlot"></div>
       <div class="btnrow" id="reviewBtns"><button class="btn blue" id="showBtn" type="button">Show answer</button></div>
     </section>`;
+  wireHomeBack();
   const pad = makeCanvas("");
   document.getElementById("canvasSlot").appendChild(pad.el);
   document.getElementById("showBtn").addEventListener("click", () => {
@@ -1146,6 +1494,7 @@ function renderReview() {
 /* ---------- Phrasebook ---------- */
 function renderPhrasebook() {
   $app.innerHTML = `
+    ${homeBackHtml()}
     <h1>My phrasebook</h1>
     <p class="muted">Your 7 most useful phrases. Listen, trace, and write each one until it is easy.</p>
     ${PHRASES.map((p, i) => `
@@ -1160,6 +1509,7 @@ function renderPhrasebook() {
           <button class="btn primary" type="button" data-practice="${i}">✎ Practice</button>
         </div>
       </section>`).join("")}`;
+  wireHomeBack();
   $app.querySelectorAll("[data-listen]").forEach(b =>
     b.addEventListener("click", () => speak(PHRASES[Number(b.dataset.listen)].no, PHRASES[Number(b.dataset.listen)].pron)));
   $app.querySelectorAll("[data-practice]").forEach(b =>
@@ -1209,51 +1559,407 @@ function renderPhrasePractice(item, phase) {
 }
 
 
-/* ---------- Explore (v2) ---------- */
+/* ---------- Explore: dynamic pictures + Picture History (v8 local) ----------
+   Basic mode: very basic A1 picture pool, date-seeded daily set,
+   "Show different items" shuffle avoiding immediate repeats, category
+   chips, New badges. Full mode: fuller pictured pool. City/house scenes
+   stay as their own tab (Later in spirit, still reachable). Every
+   viewed/listened/written picture is recorded in Picture History
+   (persisted, export/import, reset clears). XP only first view/day. */
 let explorePlace = "city";
+let exploreTab = "pictures"; // pictures | history | scenes
+let exploreCategory = "all";
+let exploreShuffle = 0;
+let exploreShown = [];       // current dynamic set (item objects)
+let exploreSelected = null;  // selected picture item
+let historyCategory = "all";
+let historyQuery = "";
+let historyLimit = 30;       // lazy render: show more on tap (v9 local)
+let exploreSceneShuffle = 0;
+let exploreSceneShown = [];  // current dynamic scene hotspots (v9 local)
+let exploreShownKey = "";    // mode+date+category the shown set belongs to
+/* v10 audit: clear per-session queues so mode switch / import / reset
+   never resurrect stale Full-mode words or old choices in Basic. */
+function resetTransientState() {
+  exploreShown = []; exploreSelected = null; exploreShownKey = "";
+  exploreShuffle = 0; exploreSceneShuffle = 0; exploreSceneShown = [];
+  historyQuery = ""; historyLimit = 30;
+  flash = null; review = null; session = null; sheetState = null;
+  diaryState = null; weakState = null; todayState = null;
+  storyState = null; grammarState = null;
+  calendarCursor = null; calendarSelected = "";
+}
+function explorePoolItems() {
+  const B = basicData();
+  const seen = new Set(); const out = [];
+  const push = (it, category) => {
+    if (!it || !it.no || !it.en) return;
+    const k = wordKey(it.no);
+    if (seen.has(k)) return;
+    const item = { no: it.no, pron: it.pron || "", en: it.en,
+      example: it.example || "", exampleEn: it.exampleEn || "",
+      category: category || (B ? B.exploreCategoryFor(it) : "all") };
+    if (!window.ART || !ART.iconFor(item)) return; // pictures only
+    seen.add(k); out.push(item);
+  };
+  if (B && B.exploreCategoryItems) {
+    for (const [cat, items] of Object.entries(B.exploreCategoryItems)) {
+      items.forEach(it => push(it, cat));
+    }
+  }
+  if (isBasic()) {
+    basicPoolItems().forEach(it => push(it));
+    if (B) {
+      [...(B.colourWords || []), ...(B.dayPartWords || []), ...(B.bodyWords || [])]
+        .forEach(it => push(it));
+    }
+  } else {
+    allItems().forEach(it => push(it));
+  }
+  return out;
+}
+function exploreFilteredPool() {
+  const pool = explorePoolItems();
+  return exploreCategory === "all" ? pool
+    : pool.filter(it => it.category === exploreCategory);
+}
+function exploreRefreshSet(avoidCurrent) {
+  const B = basicData();
+  const pool = exploreFilteredPool();
+  const count = pool.length >= 12 ? 6 : Math.min(4, pool.length);
+  const seed = today() + "-" + exploreCategory + "-" + (isBasic() ? "basic" : "full") +
+    "-" + exploreShuffle;
+  exploreShown = B.explorePick(pool, seed, count,
+    avoidCurrent ? exploreShown.map(it => it.no) : []);
+  exploreShownKey = today() + "-" + exploreCategory + "-" + (isBasic() ? "basic" : "full");
+  return exploreShown;
+}
+function recordPicture(item, action) {
+  const B = basicData();
+  if (!B || !B.recordPictureHistory || !item) return false;
+  const res = B.recordPictureHistory(state.pictureHistory, item, action,
+    new Date().toISOString(), today());
+  state.pictureHistory = res.history;
+  markStudyDay(); saveState();
+  return res.xpEligible;
+}
+function exploreTabsHtml() {
+  const histCount = Object.keys(state.pictureHistory || {}).length;
+  const tab = (id, label) => `<button type="button" class="btn ${exploreTab === id ? "primary" : ""}"
+    data-explore-tab="${id}" aria-pressed="${exploreTab === id}">${label}</button>`;
+  return `<div class="btnrow" role="group" aria-label="Explore tabs">
+    ${tab("pictures", "🖼 Pictures")}
+    ${tab("history", `↻ Picture History${histCount ? " (" + histCount + ")" : ""}`)}
+    ${tab("scenes", "🎬 Dynamic scenes")}
+  </div>`;
+}
+function wireExploreTabs() {
+  $app.querySelectorAll("[data-explore-tab]").forEach(b =>
+    b.addEventListener("click", () => { exploreTab = b.dataset.exploreTab; renderExplore(); }));
+}
 function renderExplore() {
-  const data = window.CONTENT && CONTENT.explore ? CONTENT.explore[explorePlace] : null;
-  if (!data) { $app.innerHTML = '<section class="card"><h1>Explore</h1><p>Content loading…</p></section>'; return; }
+  if (exploreTab === "history") { renderPictureHistory(); return; }
+  if (exploreTab === "scenes") { renderExploreScenes(); return; }
+  const B = basicData();
+  const wantKey = today() + "-" + exploreCategory + "-" + (isBasic() ? "basic" : "full");
+  if (!exploreShown.length || exploreShownKey !== wantKey) { exploreSelected = null; exploreRefreshSet(false); }
+  const cats = B.exploreCategories || [{ id: "all", label: "All" }];
   $app.innerHTML = `
-    <h1>Explore</h1>
-    <p class="muted">Tap a place in the picture. Learn the word, listen, then trace it with your S Pen.</p>
-    <div class="btnrow" role="group" aria-label="Choose place">
-      <button type="button" class="btn ${explorePlace === "city" ? "primary" : ""}" data-place="city">City</button>
-      <button type="button" class="btn ${explorePlace === "house" ? "primary" : ""}" data-place="house">House</button>
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <h1>Explore Pictures</h1>
+    <p class="muted">Different basic pictures every day. Tap a picture, listen slow, then write it with <span data-write-with>${ww()}</span>.</p>
+    ${exploreTabsHtml()}
+    <div class="btnrow" role="group" aria-label="Picture category">
+      ${cats.map(c => `<button type="button" class="btn ${exploreCategory === c.id ? "primary" : ""}"
+        data-explore-cat="${c.id}" aria-pressed="${exploreCategory === c.id}">${esc(c.label)}</button>`).join("")}
+    </div>
+    <div class="btnrow">
+      <button type="button" class="btn blue" id="exploreShuffleBtn">🔀 Show different items</button>
+      <span class="muted">Today's set changes every day. Shuffle for more.</span>
+    </div>
+    <section class="grid cols3 exploregrid">
+      ${exploreShown.map(it => {
+        const seen = (state.pictureHistory || {})[wordKey(it.no)];
+        return `<button type="button" class="navcard explorecard" data-explore-item="${esc(it.no)}"
+          aria-label="${esc(it.no)} — ${esc(it.en)}${seen ? ", seen " + seen.seenCount + " time(s)" : ", new"}">
+          ${seen ? "" : `<span class="newbadge">New</span>`}
+          ${artIcon(it, "exploreicon")}
+          <span><strong lang="nb">${esc(it.no)}</strong><small>${esc(it.en)}${seen ? " · seen " + seen.seenCount + "×" : ""}</small></span>
+        </button>`;
+      }).join("")}
+    </section>
+    <div id="exploreDetail">${exploreSelected ? "" : `<p class="muted">Tap a picture to learn it.</p>`}</div>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  wireExploreTabs();
+  $app.querySelectorAll("[data-explore-cat]").forEach(b =>
+    b.addEventListener("click", () => {
+      exploreCategory = b.dataset.exploreCat;
+      exploreShuffle = 0; exploreSelected = null;
+      exploreRefreshSet(false);
+      renderExplore();
+    }));
+  document.getElementById("exploreShuffleBtn").addEventListener("click", () => {
+    exploreShuffle += 1;
+    exploreSelected = null;
+    exploreRefreshSet(true); // avoid immediate repeats where possible
+    renderExplore();
+  });
+  $app.querySelectorAll("[data-explore-item]").forEach(b =>
+    b.addEventListener("click", () => {
+      const item = exploreShown.find(it => it.no === b.dataset.exploreItem);
+      if (item) openExploreItem(item);
+    }));
+  if (exploreSelected) renderExploreDetail(exploreSelected);
+  window.scrollTo({ top: 0 });
+}
+function openExploreItem(item) {
+  exploreSelected = item;
+  const xp = recordPicture(item, "view");
+  if (xp) addXP(2, "Explore picture: " + item.no);
+  renderExplore();
+  const detail = document.getElementById("exploreDetail");
+  if (detail) detail.scrollIntoView({ block: "nearest" });
+}
+function renderExploreDetail(item) {
+  const slot = document.getElementById("exploreDetail");
+  if (!slot) return;
+  const hist = (state.pictureHistory || {})[wordKey(item.no)] || {};
+  slot.innerHTML = `
+    <section class="card">
+      <div class="learncard">${artIcon(item, "bigicon")}
+        <div><div class="bigword" lang="nb">${esc(item.no)}</div>
+        <div class="pron">Say: ${esc(item.pron)}</div><div class="meaning">${esc(item.en)}</div>
+        ${item.example ? `<div class="example"><div class="no" lang="nb">${esc(item.example)}</div>
+          <div class="muted">${esc(item.exampleEn)}</div></div>` : ""}
+        <p class="muted">Seen ${hist.seenCount || 0}× · listened ${hist.listenCount || 0}× · written ${hist.writtenCount || 0}×</p>
+        <div class="btnrow" id="exploreDetailBtns">
+          ${listenPairHtml()}
+          <button type="button" class="btn primary" id="exploreWriteBtn">✎ Write it</button>
+        </div>
+        <div id="exploreCanvas"></div></div>
+      </div>
+    </section>`;
+  $app.querySelectorAll("#exploreDetail [data-listen-rate]").forEach(b =>
+    b.addEventListener("click", () => {
+      recordPicture(item, "listen");
+      speak(item.no, item.pron, Number(b.dataset.listenRate));
+    }));
+  document.getElementById("exploreWriteBtn").addEventListener("click", () => {
+    const cslot = document.getElementById("exploreCanvas");
+    cslot.innerHTML = "";
+    const pad = makeCanvas(item.no);
+    cslot.appendChild(pad.el);
+    const row = document.createElement("div");
+    row.className = "btnrow";
+    row.innerHTML = `<button type="button" class="btn good" id="exploreWroteBtn">✓ I wrote it</button>`;
+    cslot.appendChild(row);
+    let counted = false;
+    document.getElementById("exploreWroteBtn").addEventListener("click", () => {
+      if (counted) return;
+      if (!pad.hasInk()) { toast("Write the word first, then tap I wrote it."); return; }
+      counted = true;
+      const hist = (state.pictureHistory || {})[wordKey(item.no)] || {};
+      if (hist.writeDay !== today()) { recordPicture(item, "write"); countWritten(1); }
+      toast("Bra! You wrote " + item.no + ". Saved in Picture History.");
+      renderExploreDetail(item);
+    });
+    cslot.scrollIntoView({ block: "nearest" });
+  });
+}
+function formatHistoryTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) +
+    " " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+function renderPictureHistory() {
+  const B = basicData();
+  const cats = B.exploreCategories || [{ id: "all", label: "All" }];
+  const listAll = B.pictureHistoryList(state.pictureHistory, historyCategory, historyQuery);
+  const list = listAll.slice(0, historyLimit);
+  const total = Object.keys(state.pictureHistory || {}).length;
+  const stats = B.pictureHistoryStats ? B.pictureHistoryStats(state.pictureHistory)
+    : { pictures: total, seen: 0, listened: 0, written: 0, favouriteCategory: null };
+  const favLabel = stats.favouriteCategory
+    ? (cats.find(c => c.id === stats.favouriteCategory) || {}).label || stats.favouriteCategory : "";
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <h1>Picture History</h1>
+    <p class="muted">Pictures you viewed, listened to or wrote in Explore. Newest first. Tap one to learn it again.</p>
+    ${exploreTabsHtml()}
+    ${total ? `<section class="card historystats" aria-label="Picture history totals">
+      <h2>Your picture learning</h2>
+      <p><span class="pill">${stats.pictures} picture(s)</span>
+      <span class="pill">👀 seen ${stats.seen}×</span>
+      <span class="pill">🔊 listened ${stats.listened}×</span>
+      <span class="pill">✎ written ${stats.written}×</span>
+      ${favLabel ? `<span class="pill">★ favourite: ${esc(favLabel)}</span>` : ""}</p>
+      <div class="btnrow"><button type="button" class="btn primary" id="historyWriteBtn">✎ Write my history words</button>
+      <span class="muted">Recent and weak words first. Trace, write from memory, listen &amp; write.</span></div>
+    </section>` : ""}
+    <div class="btnrow" role="group" aria-label="History category">
+      ${cats.map(c => `<button type="button" class="btn ${historyCategory === c.id ? "primary" : ""}"
+        data-history-cat="${c.id}" aria-pressed="${historyCategory === c.id}">${esc(c.label)}</button>`).join("")}
+    </div>
+    <label class="muted" for="historySearch" style="display:block;margin-top:1rem">Search history:</label>
+    <input class="typeinput" id="historySearch" type="search" value="${esc(historyQuery)}"
+      placeholder="eple, apple, buss…" aria-label="Search picture history">
+    ${total ? `<div class="btnrow"><button type="button" class="btn" id="historyClearBtn">Clear picture history</button></div>` : ""}
+    <section class="historylist">
+      ${list.length ? list.map(e => `
+        <button type="button" class="historyitem" data-history-item="${esc(e.no)}"
+          aria-label="Open ${esc(e.no)} — ${esc(e.en)}, seen ${e.seenCount} time(s)">
+          ${artIcon(e, "historythumb")}
+          <span class="historymain"><strong lang="nb">${esc(e.no)}</strong>
+            <small>${esc(e.en)} · Say: ${esc(e.pron)} · ${esc(e.category)}</small>
+            <small>Last seen ${esc(formatHistoryTime(e.lastSeen))} · seen ${e.seenCount}× · listened ${e.listenCount || 0}× · written ${e.writtenCount || 0}×</small></span>
+        </button>`).join("")
+        : `<p class="muted">${total ? "No pictures match. Try another search or category." :
+            "No picture history yet. Open Explore Pictures and tap a picture."}</p>`}
+    </section>
+    ${listAll.length > list.length ? `<div class="btnrow"><button type="button" class="btn" id="historyMoreBtn">Show more (${list.length} of ${listAll.length})</button></div>` : ""}`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  wireExploreTabs();
+  $app.querySelectorAll("[data-history-cat]").forEach(b =>
+    b.addEventListener("click", () => { historyCategory = b.dataset.historyCat; historyLimit = 30; renderPictureHistory(); }));
+  const historyWriteBtn = document.getElementById("historyWriteBtn");
+  if (historyWriteBtn) historyWriteBtn.addEventListener("click", () => renderWorksheet("historywords", "explore"));
+  const historyMoreBtn = document.getElementById("historyMoreBtn");
+  if (historyMoreBtn) historyMoreBtn.addEventListener("click", () => { historyLimit += 30; renderPictureHistory(); });
+  const search = document.getElementById("historySearch");
+  search.addEventListener("input", () => {
+    historyQuery = search.value;
+    historyLimit = 30;
+    const pos = search.selectionStart;
+    renderPictureHistory();
+    const again = document.getElementById("historySearch");
+    again.focus();
+    try { again.setSelectionRange(pos, pos); } catch (e) { /* noop */ }
+  });
+  const clearBtn = document.getElementById("historyClearBtn");
+  if (clearBtn) clearBtn.addEventListener("click", () => {
+    if (confirm("Clear all picture history? Seen counts will be deleted. This cannot be undone.")) {
+      state.pictureHistory = {};
+      saveState();
+      toast("Picture history cleared.");
+      renderPictureHistory();
+    }
+  });
+  $app.querySelectorAll("[data-history-item]").forEach(b =>
+    b.addEventListener("click", () => {
+      const e = (state.pictureHistory || {})[wordKey(b.dataset.historyItem)];
+      if (!e) return;
+      const poolItem = explorePoolItems().find(it => wordKey(it.no) === wordKey(e.no));
+      exploreTab = "pictures";
+      openExploreItem(poolItem || { no: e.no, pron: e.pron, en: e.en,
+        example: "", exampleEn: "", category: e.category });
+    }));
+  window.scrollTo({ top: 0 });
+}
+function renderExploreScenes() {
+  const B = basicData();
+  const scenes = (B && B.exploreScenes) || [];
+  const scene = scenes.find(s => s.id === explorePlace) || scenes[0];
+  if (!scene) { $app.innerHTML = '<section class="card"><h1>Explore</h1><p>Content loading…</p></section>'; return; }
+  explorePlace = scene.id;
+  const seed = today() + "-" + scene.id + "-" + (isBasic() ? "basic" : "full") +
+    "-" + exploreSceneShuffle;
+  if (!exploreSceneShown.length || exploreSceneShown[0].sceneId !== scene.id ||
+      exploreSceneShown[0].seed !== seed) {
+    exploreSceneShown = B.sceneHotspots(scene.id, seed, 8, [])
+      .map(h => ({ ...h, sceneId: scene.id, seed }));
+  }
+  const hotspots = exploreSceneShown;
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <h1>Explore Scenes</h1>
+    <p class="muted">Different places and words every day. Tap a glowing dot, listen slow,
+    then trace it with <span data-write-with>${ww()}</span>. Everything is saved in Picture History.</p>
+    ${exploreTabsHtml()}
+    <div class="btnrow" role="group" aria-label="Choose scene">
+      ${scenes.map(s => `<button type="button" class="btn ${explorePlace === s.id ? "primary" : ""}"
+        data-place="${esc(s.id)}" aria-pressed="${explorePlace === s.id}">${esc(s.title.replace("Explore the ", ""))}</button>`).join("")}
+    </div>
+    <div class="btnrow">
+      <button type="button" class="btn blue" id="sceneShuffleBtn">🔀 Show different items</button>
+      <span class="muted">Today's scene changes every day. Shuffle moves the dots too.</span>
     </div>
     <section class="card">
-      <h2>${esc(data.title)}</h2>
+      <h2>${esc(scene.title)}</h2>
       <div class="explorestage">
-        ${artScene(data.scene, "explorescene")}
-        ${data.hotspots.map(h => `<button type="button" class="hotspot ${state.exploreSeen[h.id] ? "seen" : ""}" style="left:${h.x}%;top:${h.y}%" data-hotspot="${esc(h.id)}" aria-label="${esc(h.no)} — ${esc(h.en)}"><span aria-hidden="true">${state.exploreSeen[h.id] ? "✓" : "?"}</span></button>`).join("")}
+        ${artScene(scene.scene, "explorescene")}
+        ${hotspots.map(h => {
+          const seen = (state.pictureHistory || {})[wordKey(h.no)];
+          return `<button type="button" class="hotspot ${seen ? "seen" : ""}" style="left:${h.x}%;top:${h.y}%"
+            data-hotspot="${esc(h.no)}" aria-label="${esc(h.no)} — ${esc(h.en)}${seen ? ", seen " + seen.seenCount + " time(s)" : ", new"}"><span aria-hidden="true">${seen ? "✓" : "?"}</span></button>`;
+        }).join("")}
       </div>
       <div id="hotspotDetail"><p class="muted">Tap a glowing dot in the picture.</p></div>
     </section>`;
-  $app.querySelectorAll("[data-place]").forEach(b => b.addEventListener("click", () => { explorePlace = b.dataset.place; renderExplore(); }));
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  wireExploreTabs();
+  $app.querySelectorAll("[data-place]").forEach(b => b.addEventListener("click", () => {
+    explorePlace = b.dataset.place;
+    exploreSceneShuffle = 0;
+    exploreSceneShown = [];
+    renderExploreScenes();
+  }));
+  document.getElementById("sceneShuffleBtn").addEventListener("click", () => {
+    const avoid = exploreSceneShown.map(h => h.no);
+    exploreSceneShuffle += 1;
+    const nextSeed = today() + "-" + scene.id + "-" + (isBasic() ? "basic" : "full") +
+      "-" + exploreSceneShuffle;
+    exploreSceneShown = B.sceneHotspots(scene.id, nextSeed, 8, avoid)
+      .map(h => ({ ...h, sceneId: scene.id, seed: nextSeed }));
+    renderExploreScenes();
+  });
   $app.querySelectorAll("[data-hotspot]").forEach(b => b.addEventListener("click", () => {
-    const h = data.hotspots.find(x => x.id === b.dataset.hotspot);
+    const h = hotspots.find(x => x.no === b.dataset.hotspot);
     if (!h) return;
-    const first = !state.exploreSeen[h.id];
     state.exploreSeen[h.id] = true;
-    markStudyDay(); saveState();
-    if (first) addXP(2, "New place: " + h.no);
+    const item = { no: h.no, pron: h.pron, en: h.en,
+      example: h.example || "", exampleEn: h.exampleEn || "", category: scene.category };
+    const xp = recordPicture(item, "view"); // history + XP first view/day only
+    saveState();
+    if (xp) addXP(2, "Explore scene: " + h.no);
     b.classList.add("seen");
     b.innerHTML = '<span aria-hidden="true">✓</span>';
-    const item = { no: h.no, pron: h.pron, en: h.en, example: "", exampleEn: "" };
+    const hist = (state.pictureHistory || {})[wordKey(h.no)] || {};
     document.getElementById("hotspotDetail").innerHTML = `
       <div class="learncard">${artIcon(item, "bigicon")}
         <div><div class="bigword" lang="nb">${esc(h.no)}</div>
         <div class="pron">Say: ${esc(h.pron)}</div><div class="meaning">${esc(h.en)}</div>
+        ${h.example ? `<div class="example"><div class="no" lang="nb">${esc(h.example)}</div>
+          <div class="muted">${esc(h.exampleEn)}</div></div>` : ""}
+        <p class="muted">Seen ${hist.seenCount || 0}× · listened ${hist.listenCount || 0}× · written ${hist.writtenCount || 0}×</p>
         <div class="btnrow">
-          <button type="button" class="btn blue" id="hsListen">🔊 Listen</button>
+          ${listenPairHtml()}
           <button type="button" class="btn primary" id="hsTrace">✎ Trace it</button>
         </div><div id="hsCanvas"></div></div>
       </div>`;
-    document.getElementById("hsListen").addEventListener("click", () => speak(h.no, h.pron));
+    $app.querySelectorAll("#hotspotDetail [data-listen-rate]").forEach(btn =>
+      btn.addEventListener("click", () => {
+        recordPicture(item, "listen");
+        speak(h.no, h.pron, Number(btn.dataset.listenRate));
+      }));
     document.getElementById("hsTrace").addEventListener("click", () => {
       const slot = document.getElementById("hsCanvas");
       slot.innerHTML = "";
-      slot.appendChild(makeCanvas(h.no).el);
+      const pad = makeCanvas(h.no);
+      slot.appendChild(pad.el);
+      const row = document.createElement("div");
+      row.className = "btnrow";
+      row.innerHTML = `<button type="button" class="btn good" id="hsWroteBtn">✓ I wrote it</button>`;
+      slot.appendChild(row);
+      let counted = false;
+      document.getElementById("hsWroteBtn").addEventListener("click", () => {
+        if (counted) return;
+        if (!pad.hasInk()) { toast("Write the word first, then tap I wrote it."); return; }
+        counted = true;
+        const histNow = (state.pictureHistory || {})[wordKey(item.no)] || {};
+        if (histNow.writeDay !== today()) { recordPicture(item, "write"); countWritten(1); }
+        toast("Bra! You wrote " + h.no + ". Saved in Picture History.");
+      });
       slot.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
   }));
@@ -1264,7 +1970,7 @@ function renderExplore() {
 let storyState = null;
 function renderStories() {
   const stories = window.CONTENT ? CONTENT.stories : [];
-  $app.innerHTML = `<h1>Stories</h1>
+  $app.innerHTML = `${homeBackHtml()}<h1>Stories</h1>
     <p class="muted">Short real conversations. Tap a line to listen. Show English when you need help.</p>
     <section class="grid cols3 navcards">
       ${stories.map(st => `<button type="button" class="navcard" data-story="${esc(st.id)}">
@@ -1272,6 +1978,7 @@ function renderStories() {
         <span><strong>${esc(st.title)}</strong><small>${esc(st.intro)}${state.storyDone[st.id] ? " ✓ Done" : ""}</small></span>
       </button>`).join("")}
     </section>`;
+  wireHomeBack();
   $app.querySelectorAll("[data-story]").forEach(b => b.addEventListener("click", () => openStory(b.dataset.story)));
   window.scrollTo({ top: 0 });
 }
@@ -1369,7 +2076,7 @@ function renderStory() {
 let grammarState = null;
 function renderGrammar() {
   const mods = window.CONTENT ? CONTENT.grammar : [];
-  $app.innerHTML = `<h1>Grammar, visually</h1>
+  $app.innerHTML = `${homeBackHtml()}<h1>Grammar, visually</h1>
     <p class="muted">Small pictures, simple English, no hard grammar words.</p>
     <section class="grid cols2 navcards">
       ${mods.map(m => `<button type="button" class="navcard" data-grammar="${esc(m.id)}">
@@ -1377,6 +2084,7 @@ function renderGrammar() {
         <span><strong>${esc(m.title)}</strong><small>${esc(m.intro)}${state.grammarDone[m.id] ? " ✓ Done" : ""}</small></span>
       </button>`).join("")}
     </section>`;
+  wireHomeBack();
   $app.querySelectorAll("[data-grammar]").forEach(b => b.addEventListener("click", () => openGrammar(b.dataset.grammar)));
   window.scrollTo({ top: 0 });
 }
@@ -1487,17 +2195,48 @@ function fallbackCopy(text, done) {
 }
 function downloadText(filename, text, type) {
   const blob = new Blob([text], { type: type || "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  // WebView: share sheet / clipboard fallback; browser: normal download.
+  shareOrDownloadFile(filename, blob, text);
 }
-function basicWordByNo(no) {
-  const k = String(no).toLowerCase();
-  return basicPoolItems().find(it => it.no.toLowerCase() === k) ||
-    { no, pron: "", en: no, example: "", exampleEn: "" };
+/* ---------- v7 local: progress export / import (manual, no account) ---------- */
+function progressExportObject() {
+  return { app: "s-pen-norwegian", version: 11, exportedAt: new Date().toISOString(), state };
 }
+function exportProgress() {
+  downloadText("s-pen-norwegian-progress-" + today() + ".json",
+    JSON.stringify(progressExportObject(), null, 2), "application/json;charset=utf-8");
+  toast("Progress file ready. Keep it safe — import it on your other device.");
+}
+function importProgressFile(file, statusEl) {
+  const fail = msg => { if (statusEl) statusEl.textContent = "✗ " + msg; toast(msg); };
+  if (!file) { fail("Choose a progress file first."); return; }
+  if (file.size > 2 * 1024 * 1024) { fail("That file is too big to be a progress file."); return; }
+  file.text().then(text => {
+    let obj;
+    try { obj = JSON.parse(text); }
+    catch (e) { fail("That file is not valid JSON. Nothing was changed."); return; }
+    const B = basicData();
+    const check = B && B.validateProgressImport
+      ? B.validateProgressImport(obj)
+      : { ok: false, error: "Import check is missing. Nothing was changed." };
+    if (!check.ok) { fail(check.error + " Nothing was changed."); return; }
+    const s = check.summary;
+    const ok = confirm(
+      "Import this progress?\n\n" +
+      "File: " + s.xp + " XP, " + s.lessons + " lesson(s) done, " + s.diaryEntries + " diary entr" + (s.diaryEntries === 1 ? "y" : "ies") +
+      ", " + (s.pictures || 0) + " picture(s) in history" +
+      (s.exportedAt ? "\nExported: " + s.exportedAt.slice(0, 10) : "") +
+      "\n\nThis will REPLACE the progress on this device. This cannot be undone.");
+    if (!ok) { if (statusEl) statusEl.textContent = "Import cancelled. Nothing was changed."; return; }
+    state = normalizeState(obj.state);
+    resetTransientState();
+    checkBadges();
+    saveState(); updateNavMode();
+    toast("Progress imported. Velkommen tilbake, Sunil!");
+    go("home");
+  }).catch(() => fail("Could not read that file. Nothing was changed."));
+}
+function basicWordByNo(no) { return wordItemByNo(no); }
 function modeToggleHtml() {
   return `<div class="modetoggle" role="group" aria-label="Choose Basic A1 or Full mode">
     <button type="button" class="btn ${isBasic() ? "primary" : ""}" id="modeBasicBtn" aria-pressed="${isBasic()}">Basic A1</button>
@@ -1522,8 +2261,78 @@ function basicLessonBtn(l, nextId) {
 function galaxySuggested() {
   const B = basicData();
   if (!B || !B.galaxyMissions || !B.galaxyMissions.length) return null;
-  const day = Math.floor(Date.now() / 86400000);
+  const day = dayIndex();
   return B.galaxyMissions[day % B.galaxyMissions.length];
+}
+
+
+/* v8 local: study calendar on Basic home. Dots come only from saved
+   studyDays and diary entry dates — no fake streaks. Tap a day to see
+   that day's diary entry, if there is one. */
+let calendarCursor = null; // {year, month} month 0-11
+let calendarSelected = "";
+function studyCalendarHtml() {
+  const B = basicData();
+  if (!B || !B.studyCalendar) return "";
+  const now = new Date();
+  if (!calendarCursor) calendarCursor = { year: now.getFullYear(), month: now.getMonth() };
+  if (!calendarSelected) calendarSelected = today();
+  const cal = B.studyCalendar(calendarCursor.year, calendarCursor.month,
+    state.studyDays, Object.keys(state.diary.entries || {}), today());
+  const streak = streakDays();
+  const entry = (state.diary.entries || {})[calendarSelected];
+  const studied = state.studyDays.includes(calendarSelected);
+  const blanks = Array.from({ length: cal.leadingBlanks },
+    () => `<span class="calday blank" aria-hidden="true"></span>`).join("");
+  const cells = cal.days.map(d => `
+    <button type="button" class="calday ${d.today ? "today" : ""} ${d.date === calendarSelected ? "selected" : ""}"
+      data-cal-day="${d.date}" aria-pressed="${d.date === calendarSelected}"
+      aria-label="${d.day} ${esc(cal.monthName)}${d.today ? ", today" : ""}${d.study ? ", study day" : ""}${d.diary ? ", diary entry" : ""}">
+      <span>${d.day}</span>
+      <span class="caldots" aria-hidden="true">${d.study ? `<i class="dot study"></i>` : ""}${d.diary ? `<i class="dot diary"></i>` : ""}</span>
+    </button>`).join("");
+  return `<section class="card studycalendar" aria-label="Study calendar">
+    <div class="calhead">
+      <h2>📅 My study calendar</h2>
+      <div class="btnrow" style="margin-top:0">
+        <button type="button" class="btn tool" id="calPrevBtn" aria-label="Previous month">←</button>
+        <strong lang="nb">${esc(cal.monthName)} ${cal.year}</strong>
+        <button type="button" class="btn tool" id="calNextBtn" aria-label="Next month">→</button>
+      </div>
+    </div>
+    <p class="muted"><span class="pill">${streak} day streak</span>
+      <span class="pill">${cal.studyCount} study day(s) this month</span>
+      <span class="pill">${cal.diaryCount} diary day(s)</span></p>
+    <p class="muted callegend"><i class="dot study"></i> study day &nbsp; <i class="dot diary"></i> diary day &nbsp; ring = today. Tap a day to see it.</p>
+    <div class="calgrid calweekdays" aria-hidden="true">${cal.weekdays.map(w => `<span lang="nb">${esc(w)}</span>`).join("")}</div>
+    <div class="calgrid">${blanks}${cells}</div>
+    <div class="caldetail" aria-live="polite">
+      <h3 lang="nb">${esc(diaryDateInfo(calendarSelected).label)}</h3>
+      ${entry
+        ? entry.sentences.map(s => `<p lang="nb">${esc(s)}</p>`).join("")
+        : `<p class="muted">No diary entry this day.${studied ? " You did study this day. Bra!" : ""}</p>`}
+      ${entry && studied ? `<p class="muted">✓ Study day and diary day.</p>` : ""}
+    </div>
+  </section>`;
+}
+function wireStudyCalendar() {
+  const prev = document.getElementById("calPrevBtn");
+  const next = document.getElementById("calNextBtn");
+  if (!prev || !next) return;
+  const keepInView = () => {
+    const el = document.querySelector(".studycalendar");
+    if (el) el.scrollIntoView({ block: "start" });
+  };
+  const move = delta => {
+    const d = new Date(calendarCursor.year, calendarCursor.month + delta, 1);
+    calendarCursor = { year: d.getFullYear(), month: d.getMonth() };
+    renderBasicHome();
+    keepInView();
+  };
+  prev.addEventListener("click", () => move(-1));
+  next.addEventListener("click", () => move(1));
+  $app.querySelectorAll("[data-cal-day]").forEach(b =>
+    b.addEventListener("click", () => { calendarSelected = b.dataset.calDay; renderBasicHome(); keepInView(); }));
 }
 
 function renderBasicHome() {
@@ -1555,8 +2364,10 @@ function renderBasicHome() {
       <div class="herotext">
         <p class="pill">Basic A1 · very basic first</p>
         <h1>Hei, Sunil. One word at a time.</h1>
-        <p>You know nothing yet? Perfect. Start slow. <strong>Write with your S Pen</strong> in almost every step. Slow is good.</p>
+        <p>You know nothing yet? Perfect. Start slow. <strong>Write with <span data-write-with>${ww()}</span></strong> in almost every step. Slow is good.</p>
         ${modeToggleHtml()}
+        ${inputModeToggleHtml()}
+        ${largerTextToggleHtml()}
         <div class="btnrow">
           <button class="btn primary bigprimary" id="primaryBtn" type="button">${esc(primaryLabel)}</button>
         </div>
@@ -1572,17 +2383,19 @@ function renderBasicHome() {
       </div>
       <div class="dashmain">
         <h2>Today's Basic Writing ${todayDone ? "✓ done" : ""}</h2>
-        <p>Five minutes: write <strong>1 letter + 3 words</strong>, then 1 circle/connect game. With your S Pen.</p>
+        <p>Five minutes: write <strong>1 letter + 3 words</strong>, then 1 circle/connect game. With <span data-write-with>${ww()}</span>.</p>
         <p><span class="pill">Level ${lv.level}</span> <span class="pill">${lv.xp} XP</span>
            <span class="pill">${streak} day streak</span> <span class="pill">${a1done}/30 A1 lessons</span>
            ${weak ? `<span class="pill">${weak} weak word(s)</span>` : ""}</p>
         <div class="btnrow">
           <button class="btn blue" id="todayWriteBtn" type="button">${todayDone ? "Write again (practice)" : "✎ Start today's writing"}</button>
-          ${weak ? `<button class="btn" data-goto="review" type="button">Review weak words</button>` : ""}
+          ${weak ? `<button class="btn" data-goto="weakreview" type="button">✎ Weak-word writing review (${weak})</button>` : ""}
         </div>
       </div>
       ${artMascot("cat", "happy", "dashmascot")}
     </section>
+
+    ${studyCalendarHtml()}
 
     <section class="grid cols3 navcards">
       <button type="button" class="navcard" id="step0Card">
@@ -1591,24 +2404,67 @@ function renderBasicHome() {
       </button>
       <button type="button" class="navcard" data-goto="writing">
         ${artMascot("fox", "happy", "navmascot")}
-        <span><strong>✎ S Pen Writing School</strong><small>Trace, copy, write from memory, listen &amp; write.</small></span>
+        <span><strong>✎ Writing School</strong><small>25 worksheets: letters, Æ Ø Å, family, animals, home rooms, work words, diary, weak-word + history-word review.</small></span>
       </button>
       <button type="button" class="navcard" data-goto="games">
         ${artMascot("viking", "happy", "navmascot")}
         <span><strong>Basic Games</strong><small>Match, listen, circle and connect. Only basic words.</small></span>
+      </button>
+      <button type="button" class="navcard" data-goto="explore">
+        ${artMascot("bear", "wow", "navmascot")}
+        <span><strong>🖼 Explore Pictures</strong><small>New basic pictures every day. Tap, listen, write. See your Picture History.</small></span>
+      </button>
+      <button type="button" class="navcard" data-goto="diary">
+        ${artMascot("bear", "happy", "navmascot")}
+        <span><strong>✎ My Basic Diary</strong><small>Write your day in 3 small sentences.${state.diary.entries[today()] ? " ✓ done today" : ""}</small></span>
+      </button>
+      <button type="button" class="navcard" data-goto="weakreview">
+        ${artMascot("viking", "happy", "navmascot")}
+        <span><strong>↻ Weak-word Writing Review</strong><small>${weak ? weak + " weak word(s) waiting. Trace, write, type to check." : "No weak words right now. Bra! Words you miss come back here."}</small></span>
+      </button>
+      <button type="button" class="navcard" data-goto="speak">
+        ${artMascot("bird", "wow", "navmascot")}
+        <span><strong>🎤 Speak Basic Phrases</strong><small>Listen slow, record your voice, compare. 8 small phrases, no score.</small></span>
+      </button>
+      <button type="button" class="navcard" data-goto="printsheet">
+        ${artMascot("cat", "happy", "navmascot")}
+        <span><strong>🖨 Printable Worksheet</strong><small>Today's basic words on paper. Trace lines, works offline.</small></span>
       </button>
     </section>
 
     ${mission ? `<section class="card galaxycard">
       <p class="pill">Galaxy AI Companion · optional fun</p>
       <h2>Today's phone mission: ${esc(mission.title)}</h2>
-      <p>${esc(mission.sub)} Uses <strong>${esc(mission.feature)}</strong> on your S26 Ultra, then you write here with your S Pen.</p>
+      <p>${esc(mission.sub)} Uses <strong>${esc(mission.feature)}</strong> on your S26 Ultra, then you write here with <span data-write-with>${ww()}</span>.</p>
       <p class="muted">Honest note: this web app cannot call Galaxy AI directly. You use the phone feature next to the app, then mark it done yourself.</p>
       <div class="btnrow">
         <button class="btn primary" id="galaxyTodayBtn" type="button">Open today's mission</button>
         <button class="btn" data-goto="galaxy" type="button">All Galaxy AI missions</button>
       </div>
     </section>` : ""}
+
+    <section class="card">
+      <h2>★ My writing badges</h2>
+      <p class="muted">Small wins for writing. Earned only with real writing — no fake progress.
+        Words written so far: <strong>${(state.writingStats && state.writingStats.wordsWritten) || 0}</strong> ·
+        Diary entries: <strong>${Object.keys(state.diary.entries || {}).length}</strong></p>
+      <div class="badges">${writingBadges().map(b => {
+        const earned = state.badges.includes(b.id) || b.test();
+        return `<span class="badgechip ${earned ? "earned" : ""}" title="${esc(b.sub || b.label)}">${earned ? "★" : "☆"} ${esc(b.label)}</span>`;
+      }).join("")}</div>
+    </section>
+
+    <section class="card">
+      <h2>Move my progress</h2>
+      <p class="muted">Phone and PC do not sync by themselves. Download your progress file here,
+        then import it on the other device. No account, no cloud — just your file.</p>
+      <div class="btnrow">
+        <button class="btn blue" id="exportProgressBtn" type="button">⬇ Download progress file</button>
+        <label class="btn" for="importProgressInput">⬆ Import progress file</label>
+        <input id="importProgressInput" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p class="muted" id="importStatus" aria-live="polite"></p>
+    </section>
 
     <section class="card">
       <h2>Basic lessons 1–12</h2>
@@ -1640,7 +2496,7 @@ function renderBasicHome() {
           <div class="roadstep"><strong>B1</strong><small>Much later<br>coming next</small></div>
         </div>
         <div class="btnrow">
-          <button class="btn" data-goto="explore" type="button">Explore (later)</button>
+          <button class="btn" data-goto="explore" type="button">Explore pictures & scenes</button>
           <button class="btn" data-goto="stories" type="button">Stories (later)</button>
           <button class="btn" data-goto="grammar" type="button">Grammar (later)</button>
           <button class="btn" data-goto="phrasebook" type="button">Phrasebook</button>
@@ -1651,6 +2507,9 @@ function renderBasicHome() {
       <div class="btnrow"><button class="btn" id="resetBtn" type="button">Reset progress</button></div>
     </section>`;
   wireModeToggle();
+  wireInputModeToggle($app);
+  wireLargerTextToggle($app);
+  wireStudyCalendar();
   document.getElementById("primaryBtn").addEventListener("click", () => {
     if (primaryAction === "step0") go("step0");
     else if (primaryAction === "lesson") startLesson(next.id);
@@ -1662,16 +2521,27 @@ function renderBasicHome() {
   if (gt && mission) gt.addEventListener("click", () => renderGalaxyMission(mission.id));
   const fd = document.getElementById("freedrawBtn");
   if (fd) fd.addEventListener("click", () => go("freedraw"));
+  const expBtn = document.getElementById("exportProgressBtn");
+  if (expBtn) expBtn.addEventListener("click", exportProgress);
+  const impInput = document.getElementById("importProgressInput");
+  if (impInput) impInput.addEventListener("change", () => {
+    importProgressFile(impInput.files && impInput.files[0],
+      document.getElementById("importStatus"));
+    impInput.value = "";
+  });
   $app.querySelectorAll("[data-goto]").forEach(b => b.addEventListener("click", () => go(b.dataset.goto)));
   $app.querySelectorAll("[data-lesson]").forEach(b => b.addEventListener("click", () => startLesson(Number(b.dataset.lesson))));
   document.getElementById("resetBtn").addEventListener("click", () => {
-    if (confirm("Reset all progress? Lessons, XP, badges, Step 0, writing and study days will be cleared. This cannot be undone.")) {
-      const keepMode = state.mode, keepTheme = state.theme;
+    if (confirm("Reset all progress? Lessons, XP, badges, Step 0, writing, diary entries and study days will be cleared. This cannot be undone.")) {
+      const keepMode = state.mode, keepTheme = state.theme, keepInput = state.inputMode, keepLarger = state.largerText;
       state = freshState(keepTheme);
       state.mode = keepMode;
+      state.inputMode = keepInput;
+      state.largerText = keepLarger;
+      resetTransientState();
       saveState(); updateNavMode();
       toast("Progress reset. Start again at Step 0.");
-      renderHome();
+      go("home"); // onboardingSeen=false again -> welcome shows once more
     }
   });
 }
@@ -1690,7 +2560,7 @@ function renderStep0() {
       ${artMascot("bird", "happy", "dashmascot")}
       <h1>Start Here — Step 0</h1>
       <p class="meaning">Before Lesson 1. Only letters, numbers and first words.</p>
-      <p class="muted">Trace with your S Pen. Then write from memory. One at a time. Slow is good.</p>
+      <p class="muted">Trace with <span data-write-with>${ww()}</span>. Then write from memory. One at a time. Slow is good.</p>
       <p><span class="pill">Letters ${c.letters}/${c.lettersTotal}</span>
          <span class="pill">Numbers ${c.numbers}/${c.numbersTotal}</span>
          <span class="pill">First phrases ${c.phrases}/${c.phrasesTotal}</span></p>
@@ -1754,13 +2624,13 @@ function renderStep0Letter(index, phase) {
   const phases = { big: "Trace the big letter", small: "Trace the small letter", memory: "Write from memory" };
   const guide = phase === "big" ? a.upper : phase === "small" ? a.lower : "";
   step0Shell(`Letter ${a.upper}${a.lower} — ${phases[phase]}`,
-    `Say: ${a.pron}. Example: ${a.example} = ${a.exampleEn}. Write with your S Pen.`,
+    `Say: ${a.pron}. Example: ${a.example} = ${a.exampleEn}. Write with ${ww()}.`,
     `<div class="bigword" style="text-align:center">${a.upper} ${a.lower}</div>
      <p style="text-align:center"><span lang="nb"><strong>${esc(a.example)}</strong></span> = ${esc(a.exampleEn)}</p>
      <div id="canvasSlot"></div>
      <div id="answerSlot"></div>
      <div class="btnrow" id="stepBtns">
-       <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+       ${listenPairHtml()}
        ${phase !== "memory"
          ? `<button class="btn primary" id="nextBtn" type="button">${phase === "big" ? "Trace small letter →" : "Write from memory →"}</button>`
          : `<button class="btn blue" id="showBtn" type="button">Show answer</button>`}
@@ -1768,7 +2638,7 @@ function renderStep0Letter(index, phase) {
      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>`);
   const pad = makeCanvas(guide, { expected: a.upper + a.lower });
   document.getElementById("canvasSlot").appendChild(pad.el);
-  document.getElementById("listenBtn").addEventListener("click", () => speak(a.example, a.pron));
+  wireListenPair(a.example, a.pron);
   const advance = () => {
     if (phase === "big") renderStep0Letter(index, "small");
     else if (phase === "small") renderStep0Letter(index, "memory");
@@ -1802,12 +2672,12 @@ function renderStep0Number(index, phase) {
   const n = B.numbers[index];
   if (!n) { go("step0"); return; }
   step0Shell(`Number ${n.n} — ${phase === "trace" ? "Trace it" : "Write from memory"}`,
-    `Norwegian: ${n.no}. Say: ${n.pron}. Means: ${n.en}. Write with your S Pen.`,
+    `Norwegian: ${n.no}. Say: ${n.pron}. Means: ${n.en}. Write with ${ww()}.`,
     `<div class="bigword" style="text-align:center">${n.n} · <span lang="nb">${esc(n.no)}</span></div>
      <div id="canvasSlot"></div>
      <div id="answerSlot"></div>
      <div class="btnrow" id="stepBtns">
-       <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+       ${listenPairHtml()}
        ${phase === "trace"
          ? `<button class="btn primary" id="nextBtn" type="button">Write from memory →</button>`
          : `<button class="btn blue" id="showBtn" type="button">Show answer</button>`}
@@ -1815,7 +2685,7 @@ function renderStep0Number(index, phase) {
      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>`);
   const pad = makeCanvas(phase === "trace" ? `${n.n} ${n.no}` : "", { expected: n.no });
   document.getElementById("canvasSlot").appendChild(pad.el);
-  document.getElementById("listenBtn").addEventListener("click", () => speak(n.no, n.pron));
+  wireListenPair(n.no, n.pron);
   const advance = () => phase === "trace" ? renderStep0Number(index, "memory") : go("step0");
   const nextBtn = document.getElementById("nextBtn");
   if (nextBtn) nextBtn.addEventListener("click", advance);
@@ -1844,12 +2714,12 @@ function renderStep0Phrase(index, phase) {
   const p = B.step0Phrases[index];
   if (!p) { go("step0"); return; }
   step0Shell(`${phase === "trace" ? "Trace" : "Write from memory"}: ${p.no}`,
-    `${p.en}. Say: ${p.pron}. Write with your S Pen.`,
+    `${p.en}. Say: ${p.pron}. Write with ${ww()}.`,
     `${phase === "trace" ? `<div class="bigword" lang="nb" style="text-align:center">${esc(p.no)}</div>` : `<p class="meaning" style="text-align:center">English: ${esc(p.en)}</p>`}
      <div id="canvasSlot"></div>
      <div id="answerSlot"></div>
      <div class="btnrow" id="stepBtns">
-       <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+       ${listenPairHtml()}
        ${phase === "trace"
          ? `<button class="btn primary" id="nextBtn" type="button">Write from memory →</button>`
          : `<button class="btn blue" id="showBtn" type="button">Show answer</button>`}
@@ -1857,7 +2727,7 @@ function renderStep0Phrase(index, phase) {
      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>`);
   const pad = makeCanvas(phase === "trace" ? p.no : "", { expected: p.no });
   document.getElementById("canvasSlot").appendChild(pad.el);
-  document.getElementById("listenBtn").addEventListener("click", () => speak(p.no, p.pron));
+  wireListenPair(p.no, p.pron);
   const advance = () => phase === "trace" ? renderStep0Phrase(index, "memory") : go("step0");
   const nextBtn = document.getElementById("nextBtn");
   if (nextBtn) nextBtn.addEventListener("click", advance);
@@ -1891,12 +2761,16 @@ function renderWritingSchool() {
     <button class="btn" id="backBtn" type="button">← Home</button>
     <section class="card" style="text-align:center">
       ${artMascot("fox", "happy", "dashmascot")}
-      <h1>✎ S Pen Writing School</h1>
+      <h1>✎ Writing School</h1>
       <p class="meaning">Write a little every day. Slow is good.</p>
-      <p class="muted">Take out your S Pen. On PC, use the mouse. Honest check: you mark yourself.</p>
+      <p class="muted">Write with <span data-write-with>${ww()}</span>. On PC, use the mouse. Honest check: you mark yourself.</p>
+      ${inputModeToggleHtml()}
+      ${largerTextToggleHtml()}
       <div class="btnrow" style="justify-content:center">
         <button class="btn primary" id="todayBtn" type="button">Today's Basic Writing</button>
         <button class="btn" id="step0Btn" type="button">Step 0 letters</button>
+        <button class="btn" id="speakBtn" type="button">🎤 Speak basic phrases</button>
+        <button class="btn" id="printBtn" type="button">🖨 Printable worksheet</button>
       </div>
     </section>
     <section class="grid cols3 navcards">
@@ -1908,10 +2782,16 @@ function renderWritingSchool() {
         </button>`).join("")}
     </section>`;
   document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  wireInputModeToggle($app);
+  wireLargerTextToggle($app);
   document.getElementById("todayBtn").addEventListener("click", () => go("todaywriting"));
   document.getElementById("step0Btn").addEventListener("click", () => go("step0"));
+  document.getElementById("speakBtn").addEventListener("click", () => go("speak"));
+  document.getElementById("printBtn").addEventListener("click", () => go("printsheet"));
   $app.querySelectorAll("[data-sheet]").forEach(b => b.addEventListener("click", () => {
     if (b.dataset.sheet === "handflash") go("handflash");
+    else if (b.dataset.sheet === "diary") go("diary");
+    else if (b.dataset.sheet === "weakreview") go("weakreview");
     else renderWorksheet(b.dataset.sheet);
   }));
   window.scrollTo({ top: 0 });
@@ -1951,14 +2831,117 @@ function worksheetQueue(kind) {
       return { ...it, guide: "", mode: "missing", masked, missingLetter: words[wi].charAt(bi) };
     });
   }
+  if (kind === "personal") {
+    const phrases = B.personalPhrases || [];
+    return phrases.map((s, i) => i < 3
+      ? { ...s, guide: s.no, mode: "trace" }
+      : { ...s, guide: "", mode: "copy" });
+  }
+  if (kind === "daysnumbers") {
+    const days = (B.days || []).map(d => ({ ...d, guide: d.no, mode: "trace" }));
+    const picked = [...shuffle(B.numbersMore || []).slice(0, 4), ...shuffle(B.numbers || []).slice(0, 3)];
+    const nums = picked.map((n, i) => ({
+      no: n.no, pron: n.pron, en: n.n + " = " + n.en,
+      guide: i % 3 === 0 ? n.no : "",
+      mode: i % 3 === 0 ? "trace" : i % 3 === 1 ? "memory" : "dictation",
+      speakText: n.no
+    }));
+    return [...days, ...nums];
+  }
+  if (kind === "foodhome") {
+    const byNo = {};
+    basicPoolItems().forEach(it => { byNo[it.no.toLowerCase()] = it; });
+    const words = (B.foodHomeWords || []).map(w => byNo[w.toLowerCase()] || { no: w, pron: w, en: w });
+    return shuffle(words).slice(0, 8).map((it, i) => i % 2 === 0
+      ? { ...it, guide: it.no, mode: "trace" }
+      : { ...it, guide: "", mode: "memory" });
+  }
+  if (kind === "special") {
+    const letters = (B.specialLetters || []).map(L => ({
+      no: L.upper + L.lower, pron: L.pron, tip: L.tip,
+      en: `the special letter ${L.upper}${L.lower}`, guide: L.upper + " " + L.lower,
+      mode: "trace", speakText: L.words[0].no
+    }));
+    const words = [];
+    (B.specialLetters || []).forEach(L => {
+      shuffle(L.words).slice(0, 2).forEach((w, i) => words.push({
+        ...w, en: w.en + " — " + w.pair, tip: L.tip, guide: i === 0 ? w.no : "",
+        mode: i === 0 ? "trace" : (Math.random() < 0.5 ? "memory" : "dictation")
+      }));
+    });
+    return [...letters, ...shuffle(words)];
+  }
+  if (kind === "workwords") {
+    const words = shuffle(B.workWords || []).slice(0, 8).map((w, i) => ({
+      ...w, guide: i % 2 === 0 ? w.no : "", mode: i % 2 === 0 ? "trace" : "memory"
+    }));
+    const phrase = B.workPhrase ? [{ ...B.workPhrase, guide: "", mode: "copy" }] : [];
+    return [...words, ...phrase];
+  }
+  if (kind === "historywords") {
+    const items = B.historyWorksheetItems
+      ? B.historyWorksheetItems(state.pictureHistory, weakWords().map(w => w.no), 6) : [];
+    const modes = ["trace", "memory", "dictation"];
+    return items.map((w, i) => ({ ...w, guide: modes[i % 3] === "trace" ? w.no : "",
+      mode: modes[i % 3] }));
+  }
+  if (["shopping", "travel", "colours", "weatherclothes", "dayparts", "bodywell",
+       "family", "animals", "homerooms"].includes(kind)) {
+    const sets = {
+      shopping: { words: B.shoppingWords || [], phrases: B.shoppingPhrases || [] },
+      travel: { words: B.travelWords || [], phrases: B.travelPhrase ? [B.travelPhrase] : [] },
+      colours: { words: B.colourWords || [], phrases: [] },
+      weatherclothes: { words: B.weatherClothesWords || [], phrases: B.weatherClothesPhrases || [] },
+      dayparts: { words: B.dayPartWords || [], phrases: B.dayPartPhrases || [] },
+      bodywell: { words: B.bodyWords || [], phrases: B.bodyPhrases || [] },
+      family: { words: B.familyWords || [], phrases: B.familyPhrases || [] },
+      animals: { words: B.animalWords || [], phrases: B.animalPhrases || [] },
+      homerooms: { words: B.roomWords || [], phrases: B.roomPhrases || [] }
+    };
+    const set = sets[kind];
+    const modes = ["trace", "memory", "dictation"];
+    const words = shuffle(set.words).map((w, i) => ({
+      ...w, guide: modes[i % 3] === "trace" ? w.no : "", mode: modes[i % 3]
+    }));
+    const phrases = set.phrases.map(s => ({ ...s, guide: "", mode: "copy" }));
+    return [...words, ...phrases];
+  }
+  if (kind === "missingword") {
+    return shuffle(B.missingWordSentences || []).slice(0, 6).map(s => ({
+      ...s, guide: "", mode: "missingword", speakText: s.full
+    }));
+  }
   return [];
 }
 let sheetState = null;
-function renderWorksheet(kind) {
+function renderWorksheet(kind, backView) {
   const B = basicData();
   const meta = B.worksheets.find(w => w.id === kind) || { title: "Writing", sub: "" };
   sheetState = { kind, title: meta.title, queue: worksheetQueue(kind), index: 0, score: 0,
+    backView: backView || "writing",
     xpToday: state.writing.done[kind] !== today() };
+  if (!sheetState.queue.length) {
+    $app.innerHTML = `
+      <button class="btn" id="backBtn" type="button">← Back</button>
+      <section class="card" style="text-align:center">
+        ${artMascot("fox", "thinking", "dashmascot")}
+        <h1>${esc(meta.title)}</h1>
+        <p class="meaning">No picture history yet.</p>
+        <p class="muted">Open Explore Pictures, tap a picture, listen and write it.
+        Then your words will wait for you here.</p>
+        <div class="btnrow" style="justify-content:center">
+          <button class="btn primary" id="exploreBtn" type="button">🖼 Explore Pictures</button>
+          <button class="btn" id="schoolBtn" type="button">Writing School</button>
+        </div>
+      </section>`;
+    document.getElementById("backBtn").addEventListener("click", () => go(sheetState.backView));
+    document.getElementById("exploreBtn").addEventListener("click", () => go("explore"));
+    document.getElementById("schoolBtn").addEventListener("click", () => go("writing"));
+  const hb = document.getElementById("historyBtn");
+  if (hb) hb.addEventListener("click", () => { exploreTab = "history"; go("explore"); });
+    window.scrollTo({ top: 0 });
+    return;
+  }
   renderWorksheetItem();
 }
 function renderWorksheetItem() {
@@ -1967,7 +2950,7 @@ function renderWorksheetItem() {
   const item = queue[index];
   const isTrace = item.mode === "trace";
   const isCopy = item.mode === "copy";
-  const needsCheck = ["memory", "dictation", "missing"].includes(item.mode);
+  const needsCheck = ["memory", "dictation", "missing", "missingword"].includes(item.mode);
   let prompt = "";
   if (isTrace) prompt = `<p>Trace over the faint letters. Say it: <strong>${esc(item.pron)}</strong> · ${esc(item.en)}</p>`;
   else if (isCopy) prompt = `<p>Look. Then write the sentence under it.</p>
@@ -1975,17 +2958,21 @@ function renderWorksheetItem() {
     <p class="pron">Say: ${esc(item.pron)} · ${esc(item.en)}</p>`;
   else if (item.mode === "memory") prompt = `${artIcon(item, "bigicon")}
     <p class="meaning">English: ${esc(item.en)}</p><p>Write the Norwegian word from memory.</p>`;
-  else if (item.mode === "dictation") prompt = `<p>Listen. Write the word you hear with your S Pen.</p>
-    <p class="muted">No Norwegian voice? The pronunciation will show when you tap Listen.</p>`;
+  else if (item.mode === "dictation") prompt = `<p>Listen. Write the word you hear with <span data-write-with>${ww()}</span>.</p>
+    <p class="muted">Tap 🐢 Listen slow first, then 🔊 Listen. No Norwegian voice? The pronunciation will show when you tap Listen.</p>`;
   else if (item.mode === "missing") prompt = `${artIcon(item, "bigicon")}
     <div class="bigword" style="letter-spacing:.08em">${esc(item.masked)}</div>
     <p class="meaning">${esc(item.en)}</p><p>Write the missing letter — or the whole word.</p>`;
+  else if (item.mode === "missingword") prompt = `
+    <div class="bigword" lang="nb" style="font-size:clamp(1.7rem,6.5vw,2.6rem)">${esc(item.no)}</div>
+    <p class="meaning">${esc(item.en)}</p><p>Write the missing word with <span data-write-with>${ww()}</span>. One word only.</p>`;
   $app.innerHTML = `
-    <button class="btn" id="backBtn" type="button">← Writing School</button>
+    <button class="btn" id="backBtn" type="button">← ${sheetState.backView === "explore" ? "Picture History" : "Writing School"}</button>
     <section class="card">
       <h1>✎ ${esc(title)}</h1>
-      <p class="muted">${index + 1} of ${queue.length} · Write with your S Pen. Slow is good.</p>
+      <p class="muted">${index + 1} of ${queue.length} · Write with <span data-write-with>${ww()}</span>. Slow is good.</p>
       ${prompt}
+      ${item.tip ? `<p class="muted">${esc(item.tip)}</p>` : ""}
       <div id="canvasSlot"></div>
       <div id="answerSlot"></div>
       ${needsCheck ? `<label class="muted" for="typeInput" style="display:block;margin-top:1rem">Or type your answer to check:</label>
@@ -1993,7 +2980,7 @@ function renderWorksheetItem() {
         <div class="btnrow">${["æ", "ø", "å"].map(ch => `<button type="button" class="btn" data-letter="${ch}" aria-label="Insert ${ch}">${ch}</button>`).join("")}</div>
         <p class="feedback" id="typeFb" aria-live="polite"></p>` : ""}
       <div class="btnrow" id="sheetBtns">
-        <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+        ${listenPairHtml()}
         ${needsCheck
           ? `<button class="btn" id="typeCheckBtn" type="button">Check typed</button>
              <button class="btn primary" id="showBtn" type="button">Show answer</button>`
@@ -2003,17 +2990,18 @@ function renderWorksheetItem() {
     </section>`;
   const pad = makeCanvas(item.guide || "", { expected: item.no });
   document.getElementById("canvasSlot").appendChild(pad.el);
-  document.getElementById("backBtn").addEventListener("click", () => go("writing"));
-  document.getElementById("listenBtn").addEventListener("click", () => speak(item.speakText || item.no, item.pron));
-  if (item.mode === "dictation") speak(item.no, item.pron);
-  const advance = (gotIt) => {
+  document.getElementById("backBtn").addEventListener("click", () => go(sheetState.backView || "writing"));
+  wireListenPair(item.speakText || item.no, item.pron);
+  if (item.mode === "dictation") speak(item.no, item.pron, listenRates().slow);
+  const advance = (gotIt, wrote) => {
+    if (wrote !== false) countWritten(1);
     state.writing.counts[kind] = (state.writing.counts[kind] || 0) + 1;
     if (gotIt) sheetState.score += 1;
     saveState();
     sheetState.index += 1;
     renderWorksheetItem();
   };
-  document.getElementById("skipBtn").addEventListener("click", () => advance(false));
+  document.getElementById("skipBtn").addEventListener("click", () => advance(false, false));
   const nextBtn = document.getElementById("nextBtn");
   if (nextBtn) nextBtn.addEventListener("click", () => advance(true));
   $app.querySelectorAll("[data-letter]").forEach(b => b.addEventListener("click", () => {
@@ -2025,19 +3013,21 @@ function renderWorksheetItem() {
   if (typeCheck) typeCheck.addEventListener("click", () => {
     const raw = document.getElementById("typeInput").value.trim().toLowerCase();
     const fb = document.getElementById("typeFb");
-    const ok = raw === item.no.toLowerCase() ||
+    const target = (item.answer || item.no).toLowerCase();
+    const ok = raw === target || raw === item.no.toLowerCase() ||
+      (item.full && raw === item.full.toLowerCase().replace(/\.$/, "")) ||
       (item.missingLetter && raw === item.missingLetter.toLowerCase());
     if (!raw) { fb.textContent = "Type the word first — or show the answer and mark your writing."; fb.className = "feedback bad"; return; }
     if (ok) {
-      fb.textContent = "✓ Correct! " + item.no + " = " + item.en;
+      fb.textContent = "✓ Correct! " + (item.full || item.no) + " = " + item.en;
       fb.className = "feedback ok";
-      markWord(item.no, "known");
+      markWord(item.answer || item.no, "known");
       document.getElementById("sheetBtns").innerHTML =
         `<button class="btn primary" id="nextBtn2" type="button">${index + 1 < queue.length ? "Next →" : "Finish →"}</button>`;
       document.getElementById("nextBtn2").addEventListener("click", () => advance(true));
     } else {
-      const folded = item.no.toLowerCase().replace(/æ/g, "a").replace(/ø/g, "o").replace(/å/g, "a");
-      fb.textContent = raw === folded && /[æøå]/.test(item.no)
+      const folded = target.replace(/æ/g, "a").replace(/ø/g, "o").replace(/å/g, "a");
+      fb.textContent = raw === folded && /[æøå]/.test(target)
         ? "So close! Use æ / ø / å, not a / o."
         : "✗ Not quite. Listen again, or show the answer.";
       fb.className = "feedback bad";
@@ -2045,16 +3035,16 @@ function renderWorksheetItem() {
   });
   const showBtn = document.getElementById("showBtn");
   if (showBtn) showBtn.addEventListener("click", () => {
-    pad.setGuide(item.no);
+    pad.setGuide(item.full || item.no);
     document.getElementById("answerSlot").innerHTML =
-      `<div class="example"><div class="no" lang="nb">${esc(item.no)}</div>
+      `<div class="example"><div class="no" lang="nb">${esc(item.full || item.no)}</div>
        <div class="muted">Say: ${esc(item.pron)} · ${esc(item.en)}</div></div>
        <p class="muted">Compare with your writing. Be honest — it helps your review list.</p>`;
     document.getElementById("sheetBtns").innerHTML = `
       <button class="btn good" id="gotBtn" type="button">✓ I got it</button>
       <button class="btn" id="againBtn" type="button">↻ Try again later</button>`;
-    document.getElementById("gotBtn").addEventListener("click", () => { markWord(item.no, "known"); advance(true); });
-    document.getElementById("againBtn").addEventListener("click", () => { markWord(item.no, "weak"); advance(false); });
+    document.getElementById("gotBtn").addEventListener("click", () => { markWord(item.answer || item.no, "known"); advance(true); });
+    document.getElementById("againBtn").addEventListener("click", () => { markWord(item.answer || item.no, "weak"); advance(false); });
   });
   window.scrollTo({ top: 0 });
 }
@@ -2064,20 +3054,223 @@ function renderWorksheetFinish() {
   state.writing.done[kind] = today();
   markStudyDay(); saveState();
   if (firstToday && xpToday) addXP(10, title + " done");
+  const cheer = [
+    ["fox", "proud", "Bra jobbet, Sunil! Good work."],
+    ["bear", "happy", "Slow and steady. Your hand remembers."],
+    ["cat", "proud", "One word at a time — and you did it."],
+    ["bird", "wow", "Look at that writing! Keep going."],
+    ["viking", "proud", "Strong writing, Sunil. Small steps every day."]
+  ][Math.abs([...kind].reduce((a, c) => a + c.charCodeAt(0), 0)) % 5];
   $app.innerHTML = `
     <section class="card" style="text-align:center">
-      ${artMascot("fox", "proud", "dashmascot")}
+      ${artMascot(cheer[0], cheer[1], "dashmascot")}
       <h1>${esc(title)} — done!</h1>
+      <p class="meaning">${cheer[2]}</p>
       <p class="meaning">You wrote ${queue.length} item(s). Score: ${score} / ${queue.length}.</p>
       <p class="muted">${firstToday ? "+10 XP for today's worksheet." : "Practice again — no extra XP today. Still good writing!"}</p>
       <div class="btnrow" style="justify-content:center">
         <button class="btn primary" id="againBtn" type="button">Write more</button>
+        ${sheetState.backView === "explore" ? `<button class="btn blue" id="historyBtn" type="button">↻ Picture History</button>` : ""}
         <button class="btn blue" id="schoolBtn" type="button">Writing School</button>
         <button class="btn" id="homeBtn" type="button">Home</button>
       </div>
     </section>`;
-  document.getElementById("againBtn").addEventListener("click", () => renderWorksheet(kind));
+  document.getElementById("againBtn").addEventListener("click", () => renderWorksheet(kind, sheetState.backView));
   document.getElementById("schoolBtn").addEventListener("click", () => go("writing"));
+  const hb = document.getElementById("historyBtn");
+  if (hb) hb.addEventListener("click", () => { exploreTab = "history"; go("explore"); });
+  document.getElementById("homeBtn").addEventListener("click", () => go("home"));
+  window.scrollTo({ top: 0 });
+}
+
+
+/* ---------- v5 local: My Basic Diary ---------- */
+let diaryState = null;
+function diaryDateInfo(dateStr) {
+  const B = basicData();
+  const d = new Date(dateStr + "T12:00:00");
+  const day = (B.days || [])[(d.getDay() + 6) % 7] || { no: "", en: "" };
+  const month = ((B.diary && B.diary.months) || [])[d.getMonth()] || "";
+  return { dayNo: day.no, dayEn: day.en,
+    label: `${day.no} ${d.getDate()}. ${month} ${d.getFullYear()}`,
+    sentence: `I dag er det ${day.no}.`, sentenceEn: `Today is ${day.en}.` };
+}
+function diaryEntriesList() {
+  return Object.values(state.diary.entries || {})
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+function renderDiary() {
+  const B = basicData();
+  const D = B.diary;
+  const info = diaryDateInfo(today());
+  const existing = state.diary.entries[today()];
+  if (!diaryState) {
+    diaryState = {
+      weather: existing ? existing.weather : "sol",
+      work: existing ? existing.work : "work",
+      feeling: existing ? existing.feeling : "glad",
+      queue: [], index: 0, score: 0
+    };
+  }
+  const choiceBtn = (group, value, label, sub, item) => `
+    <button type="button" class="btn diarychoice ${diaryState[group] === value ? "primary" : ""}"
+      data-diary-${group}="${esc(value)}" aria-pressed="${diaryState[group] === value}">
+      ${item ? artIcon(item, "diaryicon") : ""}<span><strong lang="nb">${esc(label)}</strong><small>${esc(sub)}</small></span>
+    </button>`;
+  const entries = diaryEntriesList();
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <section class="card">
+      <h1>✎ My Basic Diary</h1>
+      <p class="meaning">Write your day in 3 small sentences. Slow is good.</p>
+      <p>Today is <strong lang="nb">${esc(info.label)}</strong> (${esc(info.dayEn)}).
+      First copy the sentences. Then write them from memory with <span data-write-with>${ww()}</span>.</p>
+      ${existing ? `<p class="feedback ok">✓ Diary done today. You can write it again — it will save over today's entry.</p>` : ""}
+      <h2>1. Weather — været</h2>
+      <div class="diarychoices">${D.weather.map(w =>
+        choiceBtn("weather", w.no, w.no, w.en, w)).join("")}</div>
+      <h2>2. Work or free?</h2>
+      <div class="diarychoices">${D.work.map(w =>
+        choiceBtn("work", w.id, w.sentence, w.sentenceEn, { no: w.no, en: w.en })).join("")}</div>
+      <h2>3. How do you feel?</h2>
+      <div class="diarychoices">${D.feelings.map(f =>
+        choiceBtn("feeling", f.no, f.no, f.en, f)).join("")}</div>
+      <div class="btnrow" id="sheetBtns">
+        <button class="btn primary bigprimary" id="diaryStartBtn" type="button">✎ Write my diary</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>My diary entries</h2>
+      ${entries.length ? entries.map(e => `
+        <article class="diaryentry">
+          <h3 lang="nb">${esc(e.label)}</h3>
+          ${e.sentences.map(s => `<p lang="nb">${esc(s)}</p>`).join("")}
+          <button type="button" class="btn" data-diary-delete="${esc(e.date)}">Delete this entry</button>
+        </article>`).join("")
+        : `<p class="muted">No diary entries yet. Write your first one today.</p>`}
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  for (const group of ["weather", "work", "feeling"]) {
+    $app.querySelectorAll(`[data-diary-${group}]`).forEach(b =>
+      b.addEventListener("click", () => { diaryState[group] = b.dataset["diary" + group[0].toUpperCase() + group.slice(1)]; renderDiary(); }));
+  }
+  document.getElementById("diaryStartBtn").addEventListener("click", startDiaryWriting);
+  $app.querySelectorAll("[data-diary-delete]").forEach(b =>
+    b.addEventListener("click", () => {
+      if (confirm("Delete this diary entry? This cannot be undone.")) {
+        delete state.diary.entries[b.dataset.diaryDelete];
+        saveState(); toast("Diary entry deleted."); renderDiary();
+      }
+    }));
+  window.scrollTo({ top: 0 });
+}
+function startDiaryWriting() {
+  const B = basicData();
+  const D = B.diary;
+  const info = diaryDateInfo(today());
+  const weather = D.weather.find(w => w.no === diaryState.weather) || D.weather[0];
+  const work = D.work.find(w => w.id === diaryState.work) || D.work[0];
+  const feeling = D.feelings.find(f => f.no === diaryState.feeling) || D.feelings[0];
+  const parts = [
+    { no: info.sentence, en: info.sentenceEn, pron: "", key: info.dayNo },
+    { no: weather.sentence, en: weather.sentenceEn, pron: weather.pron, key: weather.no },
+    { no: work.sentence, en: work.sentenceEn, pron: "", key: work.no },
+    { no: feeling.sentence, en: feeling.sentenceEn, pron: feeling.pron, key: feeling.no }
+  ];
+  diaryState.parts = parts;
+  diaryState.queue = [
+    ...parts.map(s => ({ ...s, mode: "copy" })),
+    ...parts.slice(1).map(s => ({ ...s, mode: "memory" }))
+  ];
+  diaryState.index = 0;
+  diaryState.score = 0;
+  renderDiaryItem();
+}
+function renderDiaryItem() {
+  const { queue, index } = diaryState;
+  if (index >= queue.length) { finishDiary(); return; }
+  const item = queue[index];
+  const isCopy = item.mode === "copy";
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← My Basic Diary</button>
+    <section class="card">
+      <h1>✎ My Basic Diary</h1>
+      <p class="muted">${index + 1} of ${queue.length} · ${isCopy ? "Copy the sentence." : "Write from memory."} Write with <span data-write-with>${ww()}</span>. Slow is good.</p>
+      ${isCopy
+        ? `<div class="bigword" lang="nb" style="font-size:clamp(1.6rem,6vw,2.4rem)">${esc(item.no)}</div>
+           <p class="meaning">${esc(item.en)}</p><p>Look. Then write the sentence under it.</p>`
+        : `<p class="meaning">English: ${esc(item.en)}</p><p>Write the Norwegian sentence from memory.</p>`}
+      <div id="canvasSlot"></div>
+      <div id="answerSlot"></div>
+      <div class="btnrow" id="sheetBtns">
+        <button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+        ${isCopy
+          ? `<button class="btn primary" id="nextBtn" type="button">${index + 1 < queue.length ? "Next →" : "Finish →"}</button>`
+          : `<button class="btn primary" id="showBtn" type="button">Show answer</button>`}
+      </div>
+      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip writing this time</button></p>
+    </section>`;
+  const pad = makeCanvas("", { expected: item.no });
+  document.getElementById("canvasSlot").appendChild(pad.el);
+  document.getElementById("backBtn").addEventListener("click", () => renderDiary());
+  document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
+  const advance = (gotIt) => {
+    if (gotIt) diaryState.score += 1;
+    diaryState.index += 1;
+    renderDiaryItem();
+  };
+  document.getElementById("skipBtn").addEventListener("click", () => advance(false));
+  const nextBtn = document.getElementById("nextBtn");
+  if (nextBtn) nextBtn.addEventListener("click", () => advance(true));
+  const showBtn = document.getElementById("showBtn");
+  if (showBtn) showBtn.addEventListener("click", () => {
+    pad.setGuide(item.no);
+    document.getElementById("answerSlot").innerHTML =
+      `<div class="example"><div class="no" lang="nb">${esc(item.no)}</div>
+       <div class="muted">${esc(item.en)}</div></div>
+       <p class="muted">Compare with your writing. Be honest — it helps your review list.</p>`;
+    document.getElementById("sheetBtns").innerHTML = `
+      <button class="btn good" id="gotBtn" type="button">✓ I got it</button>
+      <button class="btn" id="againBtn" type="button">↻ Try again later</button>`;
+    document.getElementById("gotBtn").addEventListener("click", () => { markWord(item.key, "known"); advance(true); });
+    document.getElementById("againBtn").addEventListener("click", () => { markWord(item.key, "weak"); advance(false); });
+  });
+  window.scrollTo({ top: 0 });
+}
+function finishDiary() {
+  const info = diaryDateInfo(today());
+  const firstToday = !state.diary.entries[today()] && state.writing.done.diary !== today();
+  state.diary.entries[today()] = {
+    date: today(), label: info.label, dayNo: info.dayNo,
+    weather: diaryState.weather, work: diaryState.work, feeling: diaryState.feeling,
+    sentences: diaryState.parts.map(s => s.no)
+  };
+  state.writing.done.diary = today();
+  state.writing.counts.diary = (state.writing.counts.diary || 0) + 1;
+  markStudyDay(); saveState();
+  if (firstToday) addXP(10, "My Basic Diary done");
+  const entry = state.diary.entries[today()];
+  $app.innerHTML = `
+    <section class="card" style="text-align:center">
+      ${artMascot("bear", "proud", "dashmascot")}
+      <h1>My Basic Diary — done!</h1>
+      <p class="meaning">Bra jobbet, Sunil. Your day is saved.</p>
+      <article class="diaryentry" style="text-align:left">
+        <h3 lang="nb">${esc(entry.label)}</h3>
+        ${entry.sentences.map(s => `<p lang="nb">${esc(s)}</p>`).join("")}
+      </article>
+      <p class="muted">${firstToday ? "+10 XP for today's diary." : "Saved over today's entry — no extra XP today. Still good writing!"}</p>
+      <div class="btnrow" style="justify-content:center">
+        <button class="btn primary" id="diaryHomeBtn" type="button">My diary entries</button>
+        ${sheetState.backView === "explore" ? `<button class="btn blue" id="historyBtn" type="button">↻ Picture History</button>` : ""}
+        <button class="btn blue" id="schoolBtn" type="button">Writing School</button>
+        <button class="btn" id="homeBtn" type="button">Home</button>
+      </div>
+    </section>`;
+  document.getElementById("diaryHomeBtn").addEventListener("click", () => renderDiary());
+  document.getElementById("schoolBtn").addEventListener("click", () => go("writing"));
+  const hb = document.getElementById("historyBtn");
+  if (hb) hb.addEventListener("click", () => { exploreTab = "history"; go("explore"); });
   document.getElementById("homeBtn").addEventListener("click", () => go("home"));
   window.scrollTo({ top: 0 });
 }
@@ -2091,15 +3284,15 @@ function renderLessonPlay(head, item) {
     <section class="card">
       <h2>${mode === "circle" ? "Circle the right word" : "Connect picture to word"}</h2>
       <p>${mode === "circle"
-        ? `Draw a circle around <strong lang="nb">${esc(item.no)}</strong> (${esc(item.en)}) with your S Pen.`
-        : `Draw a line from the picture to <strong lang="nb">${esc(item.no)}</strong> with your S Pen.`}
+        ? `Draw a circle around <strong lang="nb">${esc(item.no)}</strong> (${esc(item.en)}) with <span data-write-with>${ww()}</span>.`
+        : `Draw a line from the picture to <strong lang="nb">${esc(item.no)}</strong> with <span data-write-with>${ww()}</span>.`}
         On PC, use the mouse. You can also tap.</p>
       <div class="playstage" id="playStage">
         ${mode === "connect" ? `<div class="playsource" data-source="1" aria-label="Picture: ${esc(item.en)}">${artIcon(item, "bigicon")}<span>${esc(item.en)}</span></div>` : ""}
         <div class="playoptions">
           ${options.map(it => `<button type="button" class="tile playopt" data-no="${esc(it.no)}" lang="nb">${esc(it.no)}</button>`).join("")}
         </div>
-        <canvas id="playCanvas" aria-label="Draw here with your S Pen"></canvas>
+        <canvas id="playCanvas" aria-label="Draw here with S Pen, finger touch, or mouse"></canvas>
       </div>
       <p class="feedback" id="playFb" aria-live="polite"></p>
       <div class="btnrow" id="playBtns">
@@ -2137,7 +3330,7 @@ function renderLessonPlay(head, item) {
   const stage = document.getElementById("playStage");
   const canvas = document.getElementById("playCanvas");
   const ctx = canvas.getContext("2d");
-  let drawing = false, points = [];
+  let drawing = false, points = [], activePointer = null;
   function sizeCanvas() {
     const r = stage.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
@@ -2162,21 +3355,29 @@ function renderLessonPlay(head, item) {
     ctx.stroke();
   }
   canvas.addEventListener("pointerdown", e => {
-    if (done) return;
-    // Play stage accepts pen, mouse and finger (circling/connecting is a game).
+    if (done || activePointer !== null) return;
+    if (!pointerAllowed(e.pointerType, state.inputMode)) {
+      if (e.pointerType === "touch" && !state.inputHintSeen) {
+        state.inputHintSeen = true; saveState();
+        toast("No S Pen? Turn on Finger touch on the home screen or a writing toolbar.");
+      }
+      return;
+    }
     e.preventDefault();
+    activePointer = e.pointerId;
     drawing = true; points = [stagePoint(e)];
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
   });
   canvas.addEventListener("pointermove", e => {
-    if (!drawing) return;
+    if (!drawing || e.pointerId !== activePointer) return;
     e.preventDefault();
     points.push(stagePoint(e));
     drawStroke();
   });
   function endPlay(e) {
-    if (!drawing) return;
+    if (!drawing || e.pointerId !== activePointer) return;
     drawing = false;
+    activePointer = null;
     const r = stage.getBoundingClientRect();
     const optEls = [...$app.querySelectorAll(".playopt")];
     const rectOf = el => {
@@ -2237,12 +3438,17 @@ function renderLessonPlay(head, item) {
 
 /* ---------- Today's Basic Writing ---------- */
 let todayState = null;
-function renderTodayWriting() {
+function todaysBasicSet(dateStr) {
   const B = basicData();
+  return {
+    letter: seededPick(B.alphabet, "letter-" + dateStr, 1)[0],
+    words: seededPick(basicPoolItems().filter(it => it.no.split(/\s+/).length <= 2), "words-" + dateStr, 3)
+  };
+}
+function renderTodayWriting() {
   const dateStr = today();
-  const letter = seededPick(B.alphabet, "letter-" + dateStr, 1)[0];
-  const words = seededPick(basicPoolItems().filter(it => it.no.split(/\s+/).length <= 2), "words-" + dateStr, 3);
-  const playMode = (Math.floor(Date.now() / 86400000) % 2 === 0) ? "circle" : "connect";
+  const { letter, words } = todaysBasicSet(dateStr);
+  const playMode = (dayIndex() % 2 === 0) ? "circle" : "connect";
   todayState = { dateStr, letter, words, playMode, step: 0, alreadyDone: state.basicDailyDone === dateStr };
   renderTodayStep();
 }
@@ -2262,12 +3468,15 @@ function renderTodayStep() {
         <p class="muted">${first ? "+15 XP. Come back tomorrow for new words." : "Practice again — no extra XP today. Still good writing!"}</p>
         <div class="btnrow" style="justify-content:center">
           <button class="btn primary" id="homeBtn" type="button">Home</button>
-          <button class="btn blue" id="schoolBtn" type="button">Writing School</button>
+          ${sheetState.backView === "explore" ? `<button class="btn blue" id="historyBtn" type="button">↻ Picture History</button>` : ""}
+        <button class="btn blue" id="schoolBtn" type="button">Writing School</button>
           <button class="btn" id="galaxyBtn" type="button">Galaxy AI mission</button>
         </div>
       </section>`;
     document.getElementById("homeBtn").addEventListener("click", () => go("home"));
     document.getElementById("schoolBtn").addEventListener("click", () => go("writing"));
+  const hb = document.getElementById("historyBtn");
+  if (hb) hb.addEventListener("click", () => { exploreTab = "history"; go("explore"); });
     document.getElementById("galaxyBtn").addEventListener("click", () => go("galaxy"));
     window.scrollTo({ top: 0 });
     return;
@@ -2282,7 +3491,7 @@ function renderTodayStep() {
     <button class="btn" id="backBtn" type="button">← Home</button>
     <section class="card">
       <h1>✎ Today's Basic Writing</h1>
-      <p class="muted">Step ${step + 1} of ${totalSteps} · ${alreadyDone ? "Practice again — " : ""}Write with your S Pen. Slow is good.</p>
+      <p class="muted">Step ${step + 1} of ${totalSteps} · ${alreadyDone ? "Practice again — " : ""}Write with <span data-write-with>${ww()}</span>. Slow is good.</p>
       <div class="progressbar" role="progressbar" aria-valuenow="${step}" aria-valuemin="0" aria-valuemax="${totalSteps}" aria-label="Today's writing progress"><div style="width:${Math.round(step / totalSteps * 100)}%"></div></div>
       <h2>${esc(title)}</h2>
       <div id="todayBody"></div>
@@ -2298,9 +3507,9 @@ function renderTodayStep() {
   if (isLetter) {
     body.innerHTML = `<p>Say: <strong>${esc(letter.pron)}</strong> · ${esc(letter.example)} = ${esc(letter.exampleEn)}. Trace big and small.</p><div id="canvasSlot"></div>`;
     document.getElementById("canvasSlot").appendChild(makeCanvas(letter.upper + " " + letter.lower).el);
-    btns.innerHTML = `<button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+    btns.innerHTML = `${listenPairHtml()}
       <button class="btn primary" id="nextBtn" type="button">Next: write 3 words →</button>`;
-    document.getElementById("listenBtn").addEventListener("click", () => speak(letter.example, letter.pron));
+    wireListenPair(letter.example, letter.pron);
     document.getElementById("nextBtn").addEventListener("click", () => {
       if (!state.step0.letters[letter.upper]) {
         state.step0.letters[letter.upper] = today(); saveState();
@@ -2314,9 +3523,9 @@ function renderTodayStep() {
       <div id="canvasSlot"></div><div id="answerSlot"></div>`;
     const pad = makeCanvas("", { expected: item.no });
     document.getElementById("canvasSlot").appendChild(pad.el);
-    btns.innerHTML = `<button class="btn blue" id="listenBtn" type="button">🔊 Listen</button>
+    btns.innerHTML = `${listenPairHtml()}
       <button class="btn primary" id="showBtn" type="button">Show answer</button>`;
-    document.getElementById("listenBtn").addEventListener("click", () => speak(item.no, item.pron));
+    wireListenPair(item.no, item.pron);
     document.getElementById("showBtn").addEventListener("click", () => {
       pad.setGuide(item.no);
       document.getElementById("answerSlot").innerHTML =
@@ -2336,7 +3545,7 @@ function renderTodayStep() {
                 quiz: null, quizIndex: 0, score: 0, partBreakShown: true };
     const head = `<button class="btn" id="backBtn" type="button">← Home</button>
       <h1>✎ Today's Basic Writing</h1>
-      <p class="muted">Step 5 of 5 · Last one. Write with your S Pen.</p>`;
+      <p class="muted">Step 5 of 5 · Last one. Write with <span data-write-with>${ww()}</span>.</p>`;
     // renderLessonPlay replaces $app; wrap advanceItem via a one-shot override:
     const realAdvance = advanceItem;
     advanceItem = function () {
@@ -2356,6 +3565,451 @@ function renderTodayStep() {
   window.scrollTo({ top: 0 });
 }
 
+
+/* ---------- v6 local: Weak-word Writing Review ---------- */
+function wordItemByNo(no) {
+  const k = String(no).toLowerCase();
+  const B = basicData();
+  const pools = [basicPoolItems(), PHRASES];
+  for (const l of LESSONS) pools.push(l.items);
+  if (B) {
+    pools.push(B.extraWords || [], B.workWords || [], B.personalPhrases || [],
+      B.step0Phrases || [], B.speakPhrases || [], B.days || [],
+      B.shoppingWords || [], B.travelWords || [], B.colourWords || [],
+      B.weatherWords || [], B.dayPartWords || [], B.bodyWords || [],
+      B.familyWords || [], B.animalWords || [], B.roomWords || [],
+      B.foodHomeWords || []);
+    if (B.exploreCategoryItems) pools.push(...Object.values(B.exploreCategoryItems));
+    if (B.exploreScenes) B.exploreScenes.forEach(sc => pools.push(sc.pool || []));
+  }
+  for (const pool of pools) {
+    const hit = pool.find(it => it.no && it.no.toLowerCase() === k);
+    if (hit) return hit;
+  }
+  return { no, pron: "", en: no, example: "", exampleEn: "" };
+}
+function weakReviewQueue(limit) {
+  return weakWords()
+    .slice()
+    .sort((a, b) => (b.wrong - a.wrong) || ((a.nextReview || 0) - (b.nextReview || 0)))
+    .slice(0, limit || 5)
+    .map(w => wordItemByNo(w.no));
+}
+let weakState = null;
+function renderWeakReview() {
+  const queue = weakReviewQueue(5);
+  if (!queue.length) {
+    $app.innerHTML = `
+      <button class="btn" id="backBtn" type="button">← Home</button>
+      <section class="card" style="text-align:center">
+        ${artMascot("fox", "proud", "dashmascot")}
+        <h1>↻ Weak-word Writing Review</h1>
+        <p class="meaning">No weak words right now. Bra, Sunil! 🎉</p>
+        <p class="muted">Words you miss, or mark “Try again later”, come back here.
+        Then you trace them, write them from memory, and type them to check.</p>
+        <div class="btnrow" style="justify-content:center">
+          <button class="btn primary" id="todayBtn" type="button">Today's Basic Writing</button>
+          ${sheetState.backView === "explore" ? `<button class="btn blue" id="historyBtn" type="button">↻ Picture History</button>` : ""}
+        <button class="btn blue" id="schoolBtn" type="button">Writing School</button>
+          <button class="btn" id="homeBtn" type="button">Home</button>
+        </div>
+      </section>`;
+    document.getElementById("backBtn").addEventListener("click", () => go("home"));
+    document.getElementById("todayBtn").addEventListener("click", () => go("todaywriting"));
+    document.getElementById("schoolBtn").addEventListener("click", () => go("writing"));
+  const hb = document.getElementById("historyBtn");
+  if (hb) hb.addEventListener("click", () => { exploreTab = "history"; go("explore"); });
+    document.getElementById("homeBtn").addEventListener("click", () => go("home"));
+    window.scrollTo({ top: 0 });
+    return;
+  }
+  weakState = { queue, index: 0, phase: "trace", known: 0, total: queue.length };
+  renderWeakItem();
+}
+function renderWeakItem() {
+  const { queue, index, phase } = weakState;
+  if (index >= queue.length) { renderWeakFinish(); return; }
+  const item = queue[index];
+  const head = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <section class="card">
+      <h1>↻ Weak-word Writing Review</h1>
+      <p class="muted">Word ${index + 1} of ${queue.length} · ${
+        phase === "trace" ? "1 Trace" : phase === "memory" ? "2 Write from memory" : "3 Type to check"}
+        · Write with <span data-write-with>${ww()}</span>. Slow is good.</p>`;
+  const advance = (known) => {
+    if (known) weakState.known += 1;
+    weakState.index += 1;
+    weakState.phase = "trace";
+    renderWeakItem();
+  };
+  if (phase === "trace") {
+    $app.innerHTML = `${head}
+      <p>Trace your weak word. Say it: <strong>${esc(item.pron)}</strong> · ${esc(item.en)}</p>
+      <div class="bigword" lang="nb" style="text-align:center">${esc(item.no)}</div>
+      <div id="canvasSlot"></div>
+      <div class="btnrow">${listenPairHtml()}
+        <button class="btn primary" id="nextBtn" type="button">Write from memory →</button>
+      </div>
+      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip — word stays weak</button></p>
+    </section>`;
+    document.getElementById("canvasSlot").appendChild(makeCanvas(item.no, { expected: item.no }).el);
+    wireListenPair(item.no, item.pron);
+    document.getElementById("nextBtn").addEventListener("click", () => {
+      weakState.phase = "memory"; renderWeakItem();
+    });
+    document.getElementById("skipBtn").addEventListener("click", () => advance(false));
+  } else if (phase === "memory") {
+    $app.innerHTML = `${head}
+      ${artIcon(item, "bigicon")}
+      <p class="meaning">English: ${esc(item.en)}</p>
+      <p>Write the Norwegian word from memory. No peeking!</p>
+      <div id="canvasSlot"></div>
+      <div id="answerSlot"></div>
+      <div class="btnrow" id="weakBtns">${listenPairHtml()}
+        <button class="btn primary" id="showBtn" type="button">Show answer</button>
+      </div>
+      <p class="muted"><button type="button" class="linkbtn" id="skipBtn">Skip — word stays weak</button></p>
+    </section>`;
+    const pad = makeCanvas("", { expected: item.no });
+    document.getElementById("canvasSlot").appendChild(pad.el);
+    wireListenPair(item.no, item.pron);
+    document.getElementById("skipBtn").addEventListener("click", () => advance(false));
+    document.getElementById("showBtn").addEventListener("click", () => {
+      pad.setGuide(item.no);
+      document.getElementById("answerSlot").innerHTML =
+        `<div class="example"><div class="no" lang="nb">${esc(item.no)}</div>
+         <div class="muted">Say: ${esc(item.pron)} · ${esc(item.en)}</div></div>
+         <p class="muted">Compare with your writing. Be honest.</p>`;
+      document.getElementById("weakBtns").innerHTML = `
+        <button class="btn good" id="gotBtn" type="button">✓ I got it — type to check</button>
+        <button class="btn" id="againBtn" type="button">↻ Still weak</button>`;
+      document.getElementById("gotBtn").addEventListener("click", () => {
+        weakState.phase = "typed"; renderWeakItem();
+      });
+      document.getElementById("againBtn").addEventListener("click", () => {
+        markWord(item.no, "weak"); advance(false);
+      });
+    });
+  } else {
+    $app.innerHTML = `${head}
+      <p class="meaning">English: ${esc(item.en)}</p>
+      <p>Type the Norwegian word. Exact letters — remember æ, ø, å.</p>
+      <label class="muted" for="typeInput" style="display:block;margin-top:1rem">Type your answer:</label>
+      <input class="typeinput" id="typeInput" type="text" autocomplete="off" autocapitalize="none" lang="nb" aria-label="Type the Norwegian word">
+      <div class="btnrow">${["æ", "ø", "å"].map(ch =>
+        `<button type="button" class="btn" data-letter="${ch}" aria-label="Insert ${ch}">${ch}</button>`).join("")}</div>
+      <p class="feedback" id="typeFb" aria-live="polite"></p>
+      <div class="btnrow" id="weakBtns">${listenPairHtml()}
+        <button class="btn primary" id="typeCheckBtn" type="button">Check typed</button>
+        <button class="btn" id="stillBtn" type="button">↻ Still weak</button>
+      </div>
+    </section>`;
+    wireListenPair(item.no, item.pron);
+    $app.querySelectorAll("[data-letter]").forEach(b => b.addEventListener("click", () => {
+      const input = document.getElementById("typeInput");
+      input.value += b.dataset.letter;
+      input.focus();
+    }));
+    document.getElementById("stillBtn").addEventListener("click", () => {
+      markWord(item.no, "weak"); advance(false);
+    });
+    document.getElementById("typeCheckBtn").addEventListener("click", () => {
+      const raw = document.getElementById("typeInput").value.trim().toLowerCase();
+      const fb = document.getElementById("typeFb");
+      const target = item.no.toLowerCase();
+      if (!raw) {
+        fb.textContent = "Type the word first.";
+        fb.className = "feedback bad";
+        return;
+      }
+      if (raw === target) {
+        fb.textContent = "✓ Correct! " + item.no + " = " + item.en + ". This word is not weak now.";
+        fb.className = "feedback ok";
+        markWord(item.no, "known");
+        document.getElementById("weakBtns").innerHTML =
+          `<button class="btn primary" id="nextBtn2" type="button">${index + 1 < queue.length ? "Next weak word →" : "Finish →"}</button>`;
+        document.getElementById("nextBtn2").addEventListener("click", () => advance(true));
+      } else {
+        const folded = target.replace(/æ/g, "a").replace(/ø/g, "o").replace(/å/g, "a");
+        fb.textContent = raw === folded && /[æøå]/.test(target)
+          ? "So close! Use æ / ø / å, not a / o. Word stays weak until it is exact."
+          : "✗ Not quite. Listen slow and try again — or mark Still weak.";
+        fb.className = "feedback bad";
+      }
+    });
+  }
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  window.scrollTo({ top: 0 });
+}
+function renderWeakFinish() {
+  const firstToday = state.writing.done.weakreview !== today();
+  state.writing.done.weakreview = today();
+  state.writing.counts.weakreview = (state.writing.counts.weakreview || 0) + 1;
+  markStudyDay(); saveState();
+  if (firstToday) addXP(10, "Weak-word Writing Review done");
+  const left = weakWords().length;
+  $app.innerHTML = `
+    <section class="card" style="text-align:center">
+      ${artMascot("viking", "proud", "dashmascot")}
+      <h1>Weak-word review — done!</h1>
+      <p class="meaning">You fixed ${weakState.known} of ${weakState.total} word(s).</p>
+      <p class="muted">${left ? left + " weak word(s) still waiting. They come back — that is how memory grows."
+        : "No weak words left. Bra, Sunil! 🎉"}
+      ${firstToday ? " +10 XP for today's review." : " Practice again — no extra XP today."}</p>
+      <div class="btnrow" style="justify-content:center">
+        ${left ? `<button class="btn primary" id="againBtn" type="button">Review more weak words</button>` : ""}
+        ${sheetState.backView === "explore" ? `<button class="btn blue" id="historyBtn" type="button">↻ Picture History</button>` : ""}
+        <button class="btn blue" id="schoolBtn" type="button">Writing School</button>
+        <button class="btn" id="homeBtn" type="button">Home</button>
+      </div>
+    </section>`;
+  const again = document.getElementById("againBtn");
+  if (again) again.addEventListener("click", renderWeakReview);
+  document.getElementById("schoolBtn").addEventListener("click", () => go("writing"));
+  const hb = document.getElementById("historyBtn");
+  if (hb) hb.addEventListener("click", () => { exploreTab = "history"; go("explore"); });
+  document.getElementById("homeBtn").addEventListener("click", () => go("home"));
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------- v6 local: Speak basic phrases (record & compare) ---------- */
+let speakRecorder = null, speakStream = null, speakRecognition = null, speakAudioUrl = "";
+function stopSpeakRecording() {
+  if (speakRecorder && speakRecorder.state !== "inactive") {
+    try { speakRecorder.stop(); } catch (e) { /* noop */ }
+  }
+  if (speakStream) { speakStream.getTracks().forEach(tr => tr.stop()); speakStream = null; }
+  if (speakRecognition) { try { speakRecognition.stop(); } catch (e) { /* noop */ } speakRecognition = null; }
+  speakRecorder = null;
+}
+function renderSpeakPhrases() {
+  const B = basicData();
+  const phrases = (B && B.speakPhrases) || [];
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <section class="card" style="text-align:center">
+      ${artMascot("bird", "wow", "dashmascot")}
+      <h1>🎤 Speak Basic Phrases</h1>
+      <p class="meaning">Listen slow. Say it. Record your voice. Compare.</p>
+      <p class="muted">8 small phrases. No pronunciation score — you mark yourself honestly.
+      +5 XP the first time you say each phrase today.</p>
+    </section>
+    <section class="grid cols3 navcards">
+      ${phrases.map((p, i) => `
+        <button type="button" class="navcard" data-speak="${i}">
+          <span class="sheeticon" aria-hidden="true">🎤</span>
+          <span><strong lang="nb">${esc(p.no)}</strong>
+          <small>${esc(p.en)} · Say: ${esc(p.pron)}${state.speakDone[p.no] === today() ? " ✓ done today" : ""}</small></span>
+        </button>`).join("")}
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  $app.querySelectorAll("[data-speak]").forEach(b =>
+    b.addEventListener("click", () => renderSpeakPhrase(Number(b.dataset.speak))));
+  window.scrollTo({ top: 0 });
+}
+function renderSpeakPhrase(index) {
+  const B = basicData();
+  const phrases = (B && B.speakPhrases) || [];
+  const p = phrases[index];
+  if (!p) { go("speak"); return; }
+  stopSpeakRecording();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const doneToday = state.speakDone[p.no] === today();
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Speak phrases</button>
+    <section class="card" style="text-align:center">
+      ${artMascot("bird", "happy", "dashmascot")}
+      <p class="muted">Phrase ${index + 1} of ${phrases.length}${doneToday ? " · ✓ done today" : ""}</p>
+      <div class="bigword" lang="nb">${esc(p.no)}</div>
+      <div class="pron">Say: ${esc(p.pron)}</div>
+      <div class="meaning">${esc(p.en)}</div>
+      <div class="btnrow" style="justify-content:center">${listenPairHtml()}</div>
+      <p class="muted">1. Listen slow. 2. Say it out loud. 3. Record and compare.</p>
+      <div class="btnrow" style="justify-content:center">
+        <button class="btn primary" id="recordBtn" type="button">● Record my voice</button>
+        <button class="btn" id="stopRecordBtn" type="button" disabled>■ Stop</button>
+      </div>
+      <p class="feedback" id="recordFb" aria-live="polite"></p>
+      <div id="audioSlot"></div>
+      <p class="muted" id="recognitionNote">${SR
+        ? "Your browser offers speech recognition. It may try Norwegian (nb-NO) when you record — honest try only, no pronunciation score."
+        : "Browser speech recognition is not available here. Just listen to the model and your recording."}</p>
+      <div class="btnrow" style="justify-content:center">
+        <button class="btn good" id="saidBtn" type="button">✓ I said it</button>
+        <button class="btn" id="againBtn" type="button">↻ Try again later</button>
+        ${index + 1 < phrases.length ? `<button class="btn blue" id="nextPhraseBtn" type="button">Next phrase →</button>` : ""}
+      </div>
+      <p class="muted">${doneToday ? "Already done today — practice again, no extra XP." : "+5 XP first time today."}</p>
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("speak"));
+  wireListenPair(p.no, p.pron);
+  const fb = document.getElementById("recordFb");
+  const note = document.getElementById("recognitionNote");
+  const recordBtn = document.getElementById("recordBtn");
+  const stopBtn = document.getElementById("stopRecordBtn");
+  recordBtn.addEventListener("click", async () => {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      fb.textContent = "Recording is not available in this browser. You can still listen, say it out loud, and mark yourself.";
+      fb.className = "feedback bad";
+      return;
+    }
+    try {
+      speakStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks = [];
+      speakRecorder = new MediaRecorder(speakStream);
+      speakRecorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      speakRecorder.onstop = () => {
+        if (speakStream) { speakStream.getTracks().forEach(tr => tr.stop()); speakStream = null; }
+        const blob = new Blob(chunks, { type: (speakRecorder && speakRecorder.mimeType) || "audio/webm" });
+        if (speakAudioUrl) URL.revokeObjectURL(speakAudioUrl);
+        speakAudioUrl = URL.createObjectURL(blob);
+        const slot = document.getElementById("audioSlot");
+        if (slot) slot.innerHTML =
+          `<audio controls src="${speakAudioUrl}" style="width:100%;margin-top:1rem"></audio>
+           <p class="muted">Your voice. Now tap 🐢 Listen slow and compare. No score.</p>`;
+        recordBtn.disabled = false;
+        stopBtn.disabled = true;
+      };
+      speakRecorder.start();
+      fb.textContent = "Recording… say: " + p.no;
+      fb.className = "feedback ok";
+      recordBtn.disabled = true;
+      stopBtn.disabled = false;
+      if (SR) {
+        try {
+          speakRecognition = new SR();
+          speakRecognition.lang = "nb-NO";
+          speakRecognition.interimResults = false;
+          speakRecognition.onresult = e => {
+            const text = e.results[0][0].transcript;
+            note.textContent = "Browser heard (nb-NO try): “" + text + "”. Compare with: " + p.no;
+          };
+          speakRecognition.onerror = () => {
+            note.textContent = "Browser speech recognition did not work here. No problem — just compare the two voices.";
+          };
+          speakRecognition.start();
+        } catch (e) { /* honest fallback note already shown */ }
+      }
+    } catch (e) {
+      fb.textContent = "Microphone permission was not given. You can still listen, say it out loud, and mark yourself — or allow the microphone in browser settings and try again.";
+      fb.className = "feedback bad";
+      recordBtn.disabled = false;
+      stopBtn.disabled = true;
+    }
+  });
+  stopBtn.addEventListener("click", () => {
+    if (speakRecorder && speakRecorder.state !== "inactive") speakRecorder.stop();
+    if (speakRecognition) { try { speakRecognition.stop(); } catch (e) { /* noop */ } speakRecognition = null; }
+  });
+  document.getElementById("saidBtn").addEventListener("click", () => {
+    stopSpeakRecording();
+    const firstToday = state.speakDone[p.no] !== today();
+    state.speakDone[p.no] = today();
+    markStudyDay(); saveState();
+    if (firstToday) addXP(5, "Spoke: " + p.no);
+    toast(firstToday ? "Bra! +5 XP. " + p.no : "Bra! Practice again — no extra XP today.");
+    if (index + 1 < phrases.length) renderSpeakPhrase(index + 1);
+    else go("speak");
+  });
+  document.getElementById("againBtn").addEventListener("click", () => {
+    stopSpeakRecording();
+    markWord(p.no, "weak");
+    toast("Saved as weak. It will come back in Weak-word Writing Review.");
+    go("speak");
+  });
+  const nextBtn = document.getElementById("nextPhraseBtn");
+  if (nextBtn) nextBtn.addEventListener("click", () => renderSpeakPhrase(index + 1));
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------- v6 local: Printable basic worksheet (offline) ---------- */
+function printableWorksheetHtml(dateStr, letter, words, weak) {
+  const wordBlock = (w, label) => `
+    <section class="word">
+      <h2>${esc(label)}: <span lang="nb">${esc(w.no)}</span> <small>= ${esc(w.en)} · Say: ${esc(w.pron)}</small></h2>
+      <p>Trace:</p>
+      <div class="trace" lang="nb">${esc(w.no)} ${esc(w.no)} ${esc(w.no)}</div>
+      <p>Copy:</p>
+      <div class="lines"><div class="line"></div><div class="line"></div></div>
+      <p>Write from memory:</p>
+      <div class="lines"><div class="line"></div></div>
+      <p class="check">☐ I wrote it &nbsp; ☐ I said it out loud</p>
+    </section>`;
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basic Norwegian worksheet — ${esc(dateStr)}</title>
+<style>
+  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#16213a;max-width:760px;margin:24px auto;padding:0 20px;line-height:1.45}
+  h1{font-size:1.7rem;margin-bottom:.2rem} h2{font-size:1.25rem;margin:.4rem 0}
+  .muted{color:#5a6a86} .word{border:2px solid #dbe4f3;border-radius:16px;padding:14px 18px;margin:16px 0;page-break-inside:avoid}
+  .trace{font-size:2.6rem;font-weight:700;letter-spacing:.06em;color:#b9c6de;border-bottom:3px solid #9db4d8;padding:.2em 0}
+  .lines .line{height:3.2rem;border-bottom:3px solid #9db4d8}
+  .check{font-size:1.05rem} small{color:#5a6a86;font-weight:600}
+  @media print{body{margin:0} .noprint{display:none}}
+</style></head><body>
+<h1>✎ Basic Norwegian — today's worksheet</h1>
+<p class="muted">${esc(dateStr)} · Very basic A1 · Slow is good. One word at a time.</p>
+<p>Name: Sunil &nbsp;&nbsp; Date: ${esc(dateStr)}</p>
+<section class="word">
+  <h2>Letter of the day: ${esc(letter.upper)}${esc(letter.lower)}
+  <small>Say: ${esc(letter.pron)} · ${esc(letter.example)} = ${esc(letter.exampleEn)}</small></h2>
+  <p>Trace:</p>
+  <div class="trace">${esc(letter.upper)} ${esc(letter.lower)} ${esc(letter.upper)} ${esc(letter.lower)} ${esc(letter.upper)} ${esc(letter.lower)}</div>
+  <p>Write from memory:</p>
+  <div class="lines"><div class="line"></div></div>
+  <p class="check">☐ I wrote it &nbsp; ☐ I said it out loud</p>
+</section>
+${words.map((w, i) => wordBlock(w, "Word " + (i + 1))).join("")}
+${weak && weak.length ? `<h1>↻ My weak words</h1>` + weak.map(w => wordBlock(w, "Weak word")).join("") : ""}
+<p class="muted">Bra jobbet! Good work. Five minutes is enough.</p>
+<p class="noprint muted">Print this page, or write on it with your S Pen or finger in a notes app.</p>
+</body></html>`;
+}
+function renderPrintSheet() {
+  const dateStr = today();
+  const { letter, words } = todaysBasicSet(dateStr);
+  const weak = weakReviewQueue(3);
+  const html = printableWorksheetHtml(dateStr, letter, words, weak);
+  $app.innerHTML = `
+    <button class="btn" id="backBtn" type="button">← Home</button>
+    <section class="card">
+      <h1>🖨 Printable Worksheet</h1>
+      <p class="meaning">Today's basic words on paper. Trace lines included.</p>
+      <p>Letter <strong>${esc(letter.upper)}${esc(letter.lower)}</strong> +
+      ${words.map(w => `<strong lang="nb">${esc(w.no)}</strong>`).join(", ")}
+      ${weak.length ? `+ ${weak.length} weak word(s)` : ""}. Works offline — no internet needed.</p>
+      <div class="btnrow">
+        <button class="btn primary" id="downloadPrintBtn" type="button">⬇ Download printable worksheet (.html)</button>
+        <button class="btn blue" id="printNowBtn" type="button">🖨 Print this page</button>
+      </div>
+      <p class="muted">Download, then open the file and print it — or write on it with
+      <span data-write-with>${ww()}</span> in a notes app. Slow is good.</p>
+    </section>
+    <section class="card printpreview" aria-label="Worksheet preview">
+      <h2>✎ Basic Norwegian — ${esc(dateStr)}</h2>
+      <div class="printword">
+        <h3>Letter: ${esc(letter.upper)}${esc(letter.lower)} <small>Say: ${esc(letter.pron)}</small></h3>
+        <div class="printtrace">${esc(letter.upper)} ${esc(letter.lower)} ${esc(letter.upper)} ${esc(letter.lower)}</div>
+        <div class="printline"></div>
+      </div>
+      ${words.concat(weak).map(w => `
+      <div class="printword">
+        <h3 lang="nb">${esc(w.no)} <small>= ${esc(w.en)} · Say: ${esc(w.pron)}</small></h3>
+        <div class="printtrace" lang="nb">${esc(w.no)} ${esc(w.no)} ${esc(w.no)}</div>
+        <div class="printline"></div>
+        <div class="printline"></div>
+        <p>☐ I wrote it &nbsp; ☐ I said it out loud</p>
+      </div>`).join("")}
+    </section>`;
+  document.getElementById("backBtn").addEventListener("click", () => go("home"));
+  document.getElementById("downloadPrintBtn").addEventListener("click", () =>
+    downloadText("basic-norwegian-worksheet-" + dateStr + ".html", html, "text/html;charset=utf-8"));
+  document.getElementById("printNowBtn").addEventListener("click", () => window.print());
+  window.scrollTo({ top: 0 });
+}
+
 /* ---------- Galaxy AI Companion (honest, no fake SDK) ---------- */
 function renderGalaxy() {
   const B = basicData();
@@ -2366,7 +4020,7 @@ function renderGalaxy() {
     <section class="card galaxycard">
       <p class="pill">Galaxy AI Companion · Basic A1</p>
       <h1>Use your S26 Ultra AI with Norwegian</h1>
-      <p>Small, fun missions. Use a real Galaxy AI feature on your phone, then <strong>write with your S Pen here</strong>.</p>
+      <p>Small, fun missions. Use a real Galaxy AI feature on your phone, then <strong>write here with <span data-write-with>${ww()}</span></strong>.</p>
       <div class="example">
         <div class="no">Honest note</div>
         <div class="muted">This web app cannot call Galaxy AI or Samsung SDK APIs directly.
@@ -2393,7 +4047,7 @@ function renderGalaxy() {
   window.scrollTo({ top: 0 });
 }
 function galaxyWriteBlock(word) {
-  return `<h2>Now write with your S Pen</h2>
+  return `<h2>Now write with <span data-write-with>${ww()}</span></h2>
     <p>Write: <strong lang="nb">${esc(word)}</strong></p>
     <div id="galaxyCanvas"></div>`;
 }
@@ -2439,7 +4093,7 @@ function renderGalaxyMission(id) {
       <p class="muted">Write a word below first, then download your handwriting picture if you like.</p>`;
   } else if (m.id === "sketch-image") {
     tools = `<h2>Draw: <span lang="nb">${esc(word)}</span> (${esc(item.en)})</h2>
-      <p>Draw it big and simple with your S Pen. Then download and use Sketch to Image / Drawing Assist.</p>
+      <p>Draw it big and simple with <span data-write-with>${ww()}</span>. Then download and use Sketch to Image / Drawing Assist.</p>
       <div id="sketchSlot"></div>
       <div class="btnrow"><button class="btn primary" id="downloadSketchBtn" type="button">Download my drawing (PNG)</button></div>
       <div class="btnrow">${m.words.map(w => `<button class="btn galaxyword" type="button" data-word="${esc(w)}">${esc(w)}</button>`).join("")}</div>`;
@@ -2470,8 +4124,8 @@ function renderGalaxyMission(id) {
         ${m.words.map(w => `<button class="btn galaxyword" type="button" data-word="${esc(w)}">${esc(w)}</button>`).join("")}
       </div>
       <div class="photostage" id="photoStage">
-        <p class="muted" id="photoHint">Your photo will show here. Then write over it with your S Pen.</p>
-        <canvas id="photoCanvas" aria-label="Write over your photo with your S Pen"></canvas>
+        <p class="muted" id="photoHint">Your photo will show here. Then write over it with <span data-write-with>${ww()}</span>.</p>
+        <canvas id="photoCanvas" aria-label="Write over your photo with S Pen or finger"></canvas>
       </div>
       <div class="btnrow">
         <button class="btn" id="photoClearBtn" type="button">Clear writing</button>
@@ -2666,7 +4320,7 @@ function renderGalaxyMission(id) {
       img = new Image();
       img.onload = () => {
         document.getElementById("photoHint").textContent =
-          "Now write the Norwegian word over your photo with your S Pen.";
+          "Now write the Norwegian word over your photo with " + ww() + ".";
         strokes = []; current = null;
         sizePhotoCanvas();
       };
@@ -2678,7 +4332,14 @@ function renderGalaxyMission(id) {
                y: (e.clientY - r.top) * canvas.height / r.height };
     }
     canvas.addEventListener("pointerdown", e => {
-      if (e.pointerType === "touch" && !fingerWrite) return;
+      if (drawing) return; // ignore extra touches while drawing
+      if (!pointerAllowed(e.pointerType, state.inputMode)) {
+        if (e.pointerType === "touch" && !state.inputHintSeen) {
+          state.inputHintSeen = true; saveState();
+          toast("No S Pen? Tap Finger touch on the writing toolbar, then write over your photo.");
+        }
+        return;
+      }
       e.preventDefault();
       drawing = true; current = [photoPoint(e)];
       try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
@@ -2702,11 +4363,13 @@ function renderGalaxyMission(id) {
       strokes = []; current = null; redrawPhoto();
     });
     document.getElementById("photoSaveBtn").addEventListener("click", () => {
-      const a = document.createElement("a");
-      a.href = canvas.toDataURL("image/png");
-      a.download = "photo-word-" + writeWord + ".png";
-      document.body.appendChild(a); a.click(); a.remove();
-      toast("Picture saved. Try Photo Assist in Gallery if you like.");
+      const name = "photo-word-" + writeWord + ".png";
+      if (canvas.toBlob) canvas.toBlob(blob => {
+        if (blob) shareOrDownloadFile(name, blob);
+        else anchorDownload(name, canvas.toDataURL("image/png"));
+      }, "image/png");
+      else anchorDownload(name, canvas.toDataURL("image/png"));
+      toast("Picture ready. Try Photo Assist in Gallery if you like.");
     });
   }
   if (m.id === "now-brief") {
@@ -2728,5 +4391,17 @@ document.getElementById("themeBtn").addEventListener("click", () => {
   applyTheme();
 });
 applyTheme();
+applyLargerText();
 updateNavMode();
-go("home");
+window.addEventListener("popstate", e => {
+  const v = e.state && e.state.view;
+  go(typeof v === "string" ? v : "home", { fromHistory: true });
+});
+go("home", { replace: true });
+/* v10 local: offline app shell. Only on http/https — file:// keeps
+   working exactly as before, with no registration attempt or error. */
+if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => { /* offline is a bonus, never a blocker */ });
+  });
+}
