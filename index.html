@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>S Pen Norwegian — Learn Norwegian from Zero</title>
+<meta name="description" content="A full beginner Norwegian Bokmål course with S Pen handwriting practice. Works on phone with S Pen and on PC with mouse and keyboard.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="brand" id="brandBtn" type="button" aria-label="Go to home">
+    <span class="brand-flag" aria-hidden="true"><span></span></span>
+    <span>S Pen Norwegian</span>
+  </button>
+  <nav class="mainnav" aria-label="Main">
+    <button type="button" data-nav="home">Home</button>
+    <button type="button" data-nav="flashcards">Flashcards</button>
+    <button type="button" data-nav="review">Review <span class="badge" id="reviewBadge" hidden>0</span></button>
+    <button type="button" data-nav="phrasebook">Phrasebook</button>
+    <button type="button" id="themeBtn" aria-label="Switch dark or light mode">◐</button>
+  </nav>
+</header>
+
+<main id="app" class="app" tabindex="-1"></main>
+
+<footer class="footer">
+  <p>Learn Norwegian Bokmål from zero — trace and write every word with your S Pen, or with mouse and keyboard on PC.</p>
+  <p class="muted">Progress is saved in this browser only. Phone and PC progress do not sync.</p>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
