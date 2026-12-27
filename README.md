@@ -1,34 +1,36 @@
 # S Pen Norwegian 🇳🇴
 
-A full beginner Norwegian Bokmål course for an absolute beginner (A0), taught in very simple English — with **S Pen handwriting practice** in every lesson. Works on a Samsung Galaxy S26 Ultra with the S Pen, and on PC with mouse and keyboard.
+A playful, illustrated Norwegian Bokmål learning world for an absolute beginner (A0 → A2), taught in very simple English — with **S Pen handwriting** at its heart. Built for the Samsung Galaxy S26 Ultra, and fully usable on PC with mouse and keyboard.
 
-One small lesson at a time: **learn a word → trace it → write it from memory → small quiz**. No rushing.
+Meet your friends: a fox, a bear, a cat, a bird and a little Viking kid. Learn a word, **trace it with your S Pen**, write it from memory, play games, explore a cartoon city, read stories — one small step at a time.
 
 ## Features
 
-- **30 short lessons**, 5–8 words each, with simple pronunciation for English speakers, meanings, and example sentences
-- **Trace with S Pen**: faint guide letters on lined canvas, pressure-sensitive line thickness, palm rejection (finger touch does not write unless you turn on **Finger write**)
-- **Write from memory**: blank lined canvas, then show the answer and honestly mark “I got it” / “Try again” (no fake handwriting recognition)
-- **Quiz** after every lesson, one question at a time: meaning choice, listen-and-choose, and type-the-word (with æ/ø/å hints)
-- **Listen buttons** using your device's Norwegian (`nb-NO`) voice when available; otherwise the pronunciation is shown
-- **Flashcards** for learned words
-- **Weak-word review**: words you miss come back until you know them
-- **Phrasebook**: 7 personal everyday phrases with listen / trace / write practice
-- **Progress saved** in the browser: lessons done, study days, weak words
-- Dark/light mode, big tap targets, keyboard accessible, responsive phone + desktop layouts
-- Plain HTML/CSS/JavaScript — **no build step, no dependencies, no CDNs, no fonts to load**
+- **36 short lessons** (A1 foundations 1–30 + A2 bridge 31–36), 5–8 words each, with simple pronunciation, meanings, example sentences and a picture for concrete words
+- **Original SVG illustrations**: mascots with emotions, fjord hero scene, supermarket, café, house, city, workplace, animated weather, and a vocabulary icon set — all drawn in code, no stock images, no external assets
+- **S Pen writing canvas**: pressure-sensitive thickness, tilt-aware width, hover preview dot, undo **and redo**, eraser, colours, thickness control, palm rejection (finger touch does not write unless you turn on **Finger write**), resize-safe strokes
+- **Honest handwriting checking**: self-check against the answer + exact typed-spelling check with æ/ø/å hints. If your browser really offers the Handwriting Recognition API, a "Check my handwriting" button appears and uses it; otherwise it is hidden — no fake recognition
+- **6 games**: match picture↔word, listen & pick the picture, sentence builder, circle the correct answer with your S Pen, connect picture to word by drawing lines, missing-letter writing — plus a date-seeded **Daily Challenge**
+- **Explore**: tappable illustrated city and house scenes — tap a place, learn the word, listen, trace it
+- **Stories**: illustrated café, supermarket and workplace conversations with tap-to-listen lines, translation toggle and comprehension questions
+- **Visual grammar**: en/et, jeg er/du er, present tense -r, and question word order — with illustrated examples and quizzes
+- **Free draw** with vocabulary prompts and PNG download, **handwritten flashcards**, normal flashcards, weak-word spaced review, and a personal phrasebook
+- **Progress system**: XP, levels, streak, study days, badges, progress ring, A1→A2→B1 roadmap — saved in the browser, v1 progress migrates automatically
+- **Listen buttons** using your device's Norwegian (`nb-NO`) voice when available; otherwise pronunciation is shown
+- Dark/light themes, big tap targets, keyboard access, `prefers-reduced-motion` support, responsive large-phone + desktop layouts
+- Plain HTML/CSS/JavaScript — **no build step, no dependencies, no CDNs, no web fonts**
 
 ## How to use
 
 ### On phone (S Pen)
 1. Open the page (GitHub Pages link, or the local file).
-2. Tap **Start Lesson 1**.
-3. For each word: read it, tap **🔊 Listen**, trace it with your S Pen, then write it from memory.
-4. Finish the quiz to unlock the next lesson. Five minutes a day is enough.
+2. Tap **Start Lesson 1**. Take out your S Pen.
+3. For each word: look at the picture, read it, tap **🔊 Listen**, trace it, then write it from memory.
+4. Finish the quiz to unlock the next lesson. Try the Daily Challenge and one game. Five minutes a day is enough.
 
 ### On PC (mouse + keyboard)
 1. Open the same page in any browser.
-2. Trace and write by holding the mouse button and drawing on the lines.
+2. Trace, write, circle and connect by holding the mouse button and drawing.
 3. Type quiz answers with the keyboard (Norwegian keyboards have æ ø å keys; the app also shows the letters to copy).
 4. Flashcards flip with click or <kbd>Space</kbd>.
 
@@ -41,13 +43,21 @@ python3 -m http.server 8000
 # then open http://localhost:8000
 ```
 
+## Tests
+
+```bash
+npm test          # or: node tests/validate.mjs
+```
+
+Validates all lessons/items, stories, grammar, explore data, games data, icon coverage, referenced files, and that no private-detail strings are shipped. Run them before pushing changes. (A GitHub Actions workflow file is prepared in the backlog — it could not be uploaded yet because the connected GitHub App lacks workflows permission.)
+
 ## GitHub Pages
 
-This is a static site, so GitHub Pages works with no configuration: in the repository, go to **Settings → Pages → Deploy from a branch → `main` / (root)**, then open the published link on phone or PC.
+Static site, no configuration: repository **Settings → Pages → Deploy from a branch → `main` / (root)**, then open the published link on phone or PC.
 
 ## Progress note
 
-Progress is stored in your browser's `localStorage`. That means:
+Progress is stored in your browser's `localStorage`:
 
 - Progress is **per browser** — phone and PC progress **do not sync**
 - Clearing browser data resets progress
@@ -55,43 +65,23 @@ Progress is stored in your browser's `localStorage`. That means:
 
 ## Curriculum
 
-1. Æ Ø Å — the 3 extra letters
-2. Greetings
-3. Jeg heter Sunil — introducing yourself
-4. Numbers 0–10
-5. Numbers 11–20 and prices
-6. Days of the week
-7. Clock and time
-8. People and family
-9. Food basics
-10. Shopping
-11. Money and paying
-12. Bus and train — Jessheim to Oslo Airport
-13. Directions and places
-14. Weather
-15. Home and rent
-16. Phone and internet
-17. Work — vakt (shift) and times
-18. Dishwasher items
-19. Clean, dirty and washing
-20. Help, break, sick and late at work
-21. Talking to your team leader
-22. Body and health
-23. Doctor and pharmacy
-24. Bank and money words
-25. Skatteetaten and personal number
-26. Emergency help
-27. Questions — hva, hvor, når, hvem
-28. Likes and dislikes
-29. Yesterday, today, tomorrow
-30. Making plans — and your review phrases
+A1 (lessons 1–30): ÆØÅ, greetings, introducing yourself, numbers and prices, days and clock, people, food, shopping, money, bus/train Jessheim–Oslo Airport, directions, weather, home, phone, work shifts, dishwasher items, clean/dirty, help/break/sick, team leader, body, doctor, bank, Skatteetaten, emergency, questions, likes, yesterday/today/tomorrow, making plans.
 
-## Tech
+A2 bridge (lessons 31–36): past tense basics, travel, health in detail, work meetings, housing problems, opinions and plans.
 
-- `index.html` — page shell
-- `styles.css` — responsive design, dark/light themes (Norwegian blue/red accents)
-- `data.js` — all 30 lessons and the phrasebook
-- `app.js` — lesson flow, Pointer Events writing canvas (pressure, palm rejection), quiz, flashcards, review, speech, localStorage progress
+B1 is on the roadmap — see `BACKLOG.md`.
+
+## Project structure
+
+- `index.html` — page shell and navigation
+- `styles.css` — pastel Scandinavian design system, animations, dark/light themes
+- `data.js` — 36 lessons and the phrasebook
+- `illustrations.js` — original SVG mascots, scenes, weather and vocabulary icons
+- `content.js` — stories, grammar modules, explore scenes, sentence-builder and draw-prompt data
+- `games.js` — games hub, Daily Challenge, free draw, handwritten flashcards
+- `app.js` — dashboard, lesson flow, writing canvas, explore/stories/grammar, XP/badges, speech, progress
+- `tests/validate.mjs` — dependency-free validation suite
+- `DEVELOPMENT_LOG.md` / `BACKLOG.md` — audit, decisions and next cycles
 
 ## Screenshots
 
